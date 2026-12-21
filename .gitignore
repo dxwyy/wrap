@@ -1,0 +1,55 @@
+# --- Game files: never commit anything extracted from the game ---
+*.upk
+*.u
+*.umap
+*.udk
+*.bak
+*.tfc
+*.bnk
+*.wem
+*.pck
+*.dds
+*.tga
+*.psk
+*.pskx
+*.psa
+*.fbx
+*.uasset
+*.uexp
+*.pak
+*.utoc
+*.ucas
+
+# --- No binaries in the repo (icons are generated from ui/logo.svg in CI) ---
+*.exe
+*.dll
+*.msi
+*.zip
+*.ico
+*.icns
+*.png
+*.jpg
+*.jpeg
+*.gif
+*.webp
+*.ttf
+*.otf
+*.woff
+*.woff2
+
+# --- Build output ---
+/target/
+/src-tauri/target/
+/src-tauri/gen/
+/src-tauri/icons/
+/node_modules/
+/dist/
+
+# --- Local stuff ---
+.DS_Store
+Thumbs.db
+*.log
+.env
+
+# Local editor/agent settings
+/.claude/

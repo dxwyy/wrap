@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <!-- Nothing may load from the network: scripts, styles, images and
+       connections are limited to the app itself. -->
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; connect-src 'self' ipc: http://ipc.localhost">
+  <title>Veneer</title>
+  <link rel="icon" href="logo.svg">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div class="app">
+    <aside class="sidebar glass">
+      <div class="brand">
+        <img src="logo.svg" alt="" width="32" height="32">
+        <div class="brand-name">Veneer</div>
+      </div>
+
+      <nav class="nav" aria-label="Catégories">
+        <div id="nav-categories"></div>
+        <div class="nav-sep"></div>
+        <button class="nav-item" data-view="swaps">
+          <span class="nav-icon" data-icon="layers"></span><span>Swaps actifs</span><span class="badge" id="swap-count"></span>
+        </button>
+        <button class="nav-item" data-view="presets">
+          <span class="nav-icon" data-icon="bookmark"></span><span>Presets</span><span class="count" id="preset-count"></span>
+        </button>
+      </nav>
+
+      <div class="game-card" id="game-card"></div>
+
+      <div class="offline-pill" title="Veneer n'ouvre aucune connexion : ni mises à jour, ni statistiques, ni images en ligne.">
+        <span class="nav-icon" data-icon="wifiOff"></span>Aucune connexion réseau
+      </div>
+    </aside>
+
+    <main class="main">
+      <div id="banners"></div>
+
+      <header class="topbar">
+        <div class="title-block">
+          <h1 id="view-title">Tout</h1>
+          <p id="view-sub" class="muted"></p>
+        </div>
+        <label class="search glass" id="search-wrap">
+          <span class="nav-icon" data-icon="search"></span>
+          <input id="search" type="search" placeholder="Rechercher un item…" autocomplete="off" spellcheck="false">
+          <span class="hint">Ctrl K</span>
+        </label>
+      </header>
+
+      <section id="composer" class="composer glass" aria-label="Swap"></section>
+
+      <section id="view" class="view"></section>
+    </main>
+  </div>
+
+  <div id="toasts" class="toasts" aria-live="polite"></div>
+  <div id="modal-root"></div>
+
+  <script type="module" src="app.js"></script>
+</body>
+</html>

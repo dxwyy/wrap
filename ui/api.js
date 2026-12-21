@@ -1,0 +1,153 @@
+// Thin bridge to the Rust backend. When the page runs outside Tauri (plain
+// browser, for UI work on any OS), an in-memory mock answers instead, so the
+// interface can be built and tested without the game or Windows.
+
+const tauri = window.__TAURI__;
+
+async function call(cmd, args = {}) {
+  return tauri.core.invoke(cmd, args);
+}
+
+export const isMock = !tauri;
+
+const real = {
+  getStatus: () => call('get_status'),
+  listItems: () => call('list_items'),
+  detectGame: () => call('detect_game'),
+  chooseGameDir: () => call('choose_game_dir'),
+  applySwap: (ownedId, targetId) => call('apply_swap', { ownedId, targetId }),
+  revertSwap: (swapId) => call('revert_swap', { swapId }),
+  restoreAll: () => call('restore_all'),
+  dismissChanges: () => call('dismiss_changes'),
+  listPresets: () => call('list_presets'),
+  savePreset: (name) => call('save_preset', { name }),
+  applyPreset: (presetId) => call('apply_preset', { presetId }),
+  deletePreset: (presetId) => call('delete_preset', { presetId }),
+  exportPreset: (presetId) => call('export_preset', { presetId }),
+  importPreset: () => call('import_preset'),
+  openBackupDir: () => call('open_backup_dir'),
+  getThumbnails: (ids) => call('get_thumbnails', { ids }),
+};
+
+// ---------------------------------------------------------------- mock ----
+// URL flags for demos: ?running=1 (game open), ?updated=1 (game update
+// detected), ?nogame=1 (no install found).
+const flags = new URLSearchParams(location.search);
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+let itemsCache = null;
+let nextId = 1;
+const mock = {
+  status: {
+    game: flags.has('nogame')
+      ? { path: null, source: null, valid: false }
+      : { path: 'C:\\Program Files\\Epic Games\\rocketleague\\TAGame\\CookedPCConsole', source: 'epic', valid: true },
+    gameRunning: flags.has('running'),
+    changedFiles: [],
+    swaps: [],
+    version: '0.1.0',
+  },
+  presets: [
+    { id: 'p1', name: 'Garage nuit', createdAt: Date.now() - 86400e3 * 3, swaps: [] },
+  ],
+};
+
+async function items() {
+  if (!itemsCache) {
+    const res = await fetch('../src-tauri/resources/items.json');
+    itemsCache = (await res.json()).items;
+  }
+  return itemsCache;
+}
+
+function ensureGame() {
+  if (!mock.status.game.valid) throw new Error("Aucun dossier de jeu sélectionné.");
+  if (mock.status.gameRunning) throw new Error('Le jeu est lancé. Ferme-le avant de modifier des fichiers.');
+}
+
+async function seed() {
+  const list = await items();
+  const find = (name, cat) => list.find((i) => i.Product === name && i.Category === cat);
+  const pairs = [['OEM', 'Draco', 'wheels'], ['Standard', 'Sparkles', 'boost'], ['8-Ball', 'Dollar Sign', 'antenna']];
+  for (const [a, b, c] of pairs) {
+    const o = find(a, c), t = find(b, c);
+    if (o && t) mock.status.swaps.push(swapRecord(o, t, Date.now() - 3600e3 * (nextId + 1)));
+  }
+  mock.presets[0].swaps = mock.status.swaps.map((s) => ({ ownedId: s.owned.ID, targetId: s.target.ID }));
+  if (flags.has('updated')) mock.status.changedFiles = mock.status.swaps.slice(0, 2).map((s) => s.file);
+}
+
+function swapRecord(o, t, at = Date.now()) {
+  return {
+    id: `s${nextId++}`,
+    owned: o, target: t,
+    file: `${o.AssetPackage}.upk`,
+    appliedAt: at,
+    sha256: 'a3f1…' + Math.random().toString(16).slice(2, 8),
+  };
+}
+
+const mockApi = {
+  async getStatus() { if (!mock.seeded) { mock.seeded = true; await seed(); } await wait(120); return structuredClone(mock.status); },
+  listItems: items,
+  async detectGame() { await wait(400); mock.status.game = { path: 'C:\\Program Files (x86)\\Steam\\steamapps\\common\\rocketleague\\TAGame\\CookedPCConsole', source: 'steam', valid: true }; return mock.status.game; },
+  async chooseGameDir() { await wait(300); mock.status.game = { path: 'D:\\Jeux\\rocketleague\\TAGame\\CookedPCConsole', source: 'manual', valid: true }; return mock.status.game; },
+  async applySwap(ownedId, targetId) {
+    ensureGame();
+    const list = await items();
+    const o = list.find((i) => i.ID === ownedId), t = list.find((i) => i.ID === targetId);
+    if (!o || !t) throw new Error('Item introuvable.');
+    if (o.Category !== t.Category) throw new Error('Les deux items doivent être de la même catégorie.');
+    await wait(700);
+    mock.status.swaps = mock.status.swaps.filter((s) => s.owned.ID !== ownedId);
+    const rec = swapRecord(o, t);
+    mock.status.swaps.unshift(rec);
+    return rec;
+  },
+  async revertSwap(id) { ensureGame(); await wait(350); mock.status.swaps = mock.status.swaps.filter((s) => s.id !== id); },
+  async restoreAll() { ensureGame(); await wait(700); const n = mock.status.swaps.length; mock.status.swaps = []; mock.status.changedFiles = []; return n; },
+  async dismissChanges() {
+    const stale = new Set(mock.status.changedFiles);
+    const before = mock.status.swaps.length;
+    mock.status.swaps = mock.status.swaps.filter((s) => !stale.has(s.file));
+    mock.status.changedFiles = [];
+    return before - mock.status.swaps.length;
+  },
+  async listPresets() { await wait(80); return structuredClone(mock.presets); },
+  async savePreset(name) {
+    const p = { id: `p${Date.now()}`, name, createdAt: Date.now(), swaps: mock.status.swaps.map((s) => ({ ownedId: s.owned.ID, targetId: s.target.ID })) };
+    mock.presets.unshift(p); return p;
+  },
+  async applyPreset(id) {
+    ensureGame();
+    const p = mock.presets.find((x) => x.id === id);
+    for (const s of p.swaps) await mockApi.applySwap(s.ownedId, s.targetId);
+    return p.swaps.length;
+  },
+  async deletePreset(id) { mock.presets = mock.presets.filter((p) => p.id !== id); },
+  async exportPreset(id) { await wait(200); return `C:\\Users\\toi\\Documents\\${mock.presets.find((p) => p.id === id).name}.json`; },
+  async importPreset() { await wait(200); const p = { id: `p${Date.now()}`, name: 'Preset importé', createdAt: Date.now(), swaps: [] }; mock.presets.unshift(p); return p; },
+  async openBackupDir() {},
+  // ?thumbs=1 draws obvious demo pictures, to work on the UI without the game.
+  async getThumbnails(ids) {
+    await wait(150);
+    const list = await items();
+    return Object.fromEntries(ids.map((id) => [id, flags.has('thumbs') ? demoThumb(list.find((i) => i.ID === id)) : null]));
+  },
+};
+
+function demoThumb(it) {
+  // Neutral stand-in: a pale silhouette with the item's initials.
+  if (!it) return null;
+  const c = document.createElement('canvas');
+  c.width = c.height = 128;
+  const g = c.getContext('2d');
+  g.fillStyle = '#5b5c60';
+  g.beginPath(); g.roundRect(22, 34, 84, 60, 14); g.fill();
+  g.fillStyle = '#d9d6cf';
+  g.font = '600 26px system-ui';
+  g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.fillText(it.Product.replace(/[^A-Za-z0-9]/g, '').slice(0, 2).toUpperCase(), 64, 65);
+  return c.toDataURL('image/png');
+}
+
+export const api = tauri ? real : mockApi;

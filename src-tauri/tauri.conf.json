@@ -1,6 +1,6 @@
 {
   "productName": "Wrap",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "identifier": "app.wrap.local",
   "build": {
     "frontendDist": "../ui"
@@ -15,7 +15,7 @@
         "height": 820,
         "minWidth": 980,
         "minHeight": 640,
-        "backgroundColor": "#07060d"
+        "backgroundColor": "#000000"
       }
     ],
     "security": {

@@ -88,6 +88,17 @@ async fn apply_ball_skin(handle: tauri::AppHandle, app: State<'_, App>) -> Res<O
     app.core().apply_ball_skin(&png, &name, false).map(Some).map_err(err)
 }
 
+/// Title bar colour; anything but "light" or "dark" follows Windows.
+#[tauri::command]
+fn set_theme(window: tauri::WebviewWindow, theme: String) -> Res<()> {
+    let theme = match theme.as_str() {
+        "light" => Some(tauri::Theme::Light),
+        "dark" => Some(tauri::Theme::Dark),
+        _ => None,
+    };
+    window.set_theme(theme).map_err(err)
+}
+
 #[tauri::command]
 fn list_paints() -> Vec<Paint> {
     wrap_core::paint::PAINTS.iter().map(|(n, rgb)| Paint { name: n.to_string(), rgb: *rgb }).collect()
@@ -228,6 +239,7 @@ fn main() {
             open_backup_dir,
             get_thumbnails,
             list_paints,
+            set_theme,
             update::update_status,
             update::open_release_page,
         ])

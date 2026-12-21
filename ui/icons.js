@@ -14,6 +14,7 @@ export const icons = {
   decal: P('<path d="M4 16.5c2.5-1 4-3.5 5.5-6.2C11 7.6 13 5 16.5 4"/><path d="M7.5 19.5c2.6-1.4 4.6-3.8 6.2-6.4 1.3-2.2 3-4.3 6.3-5.6"/><path d="M14 20c1.6-.9 3-2.1 4.2-3.6"/>'),
   banner: P('<path d="M6.5 3.5h11v16.5l-5.5-3.6-5.5 3.6Z"/><path d="M9.5 8h5M9.5 11.5h5"/>'),
   avatar_border: P('<circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="5.5"/><path d="M12 3.5v2M12 18.5v2M3.5 12h2M18.5 12h2"/>'),
+  sliders: P('<path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="2.6"/><circle cx="8" cy="17" r="2.6"/>'),
   ball: P('<circle cx="12" cy="12" r="8.5"/><path d="m12 8.2 3.3 2.4-1.3 3.9h-4l-1.3-3.9Z"/><path d="M12 3.5v4.7M15.3 10.6l4.6-1.5M14 14.5l2.8 3.9M10 14.5l-2.8 3.9M8.7 10.6 4.1 9.1"/>'),
   upload_img: P('<rect x="3.5" y="4.5" width="17" height="15" rx="2.5"/><circle cx="9" cy="10" r="1.8"/><path d="m20.5 16-4.8-4.8L7 19.5"/>'),
   search: P('<circle cx="11" cy="11" r="6.5"/><path d="m20 20-4.3-4.3"/>'),

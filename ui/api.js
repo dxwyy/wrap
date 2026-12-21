@@ -17,6 +17,7 @@ const real = {
   chooseGameDir: () => call('choose_game_dir'),
   applySwap: (ownedId, targetId, paint) => call('apply_swap', { ownedId, targetId, paint }),
   applyBallSkin: () => call('apply_ball_skin'),
+  setTheme: (theme) => call('set_theme', { theme }),
   listPaints: () => call('list_paints'),
   revertSwap: (swapId) => call('revert_swap', { swapId }),
   restoreAll: () => call('restore_all'),
@@ -156,6 +157,7 @@ const mockApi = {
   // ?update=downloading|installing|available|failed shows the update banner.
   async updateStatus() { return { state: flags.get('update') || '', version: '9.9.9' }; },
   async openReleasePage() {},
+  async setTheme() {},
   // ?thumbs=1 draws obvious demo pictures, to work on the UI without the game.
   async getThumbnails(ids) {
     await wait(150);

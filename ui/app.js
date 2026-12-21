@@ -1,6 +1,8 @@
 import { api, isMock } from './api.js';
 import { icons } from './icons.js';
 
+const { prefs } = window; // prefs.js, loaded in <head>
+
 // ------------------------------------------------------------- constants --
 const CATEGORIES = [
   { id: 'all', label: 'Tout' },
@@ -47,7 +49,7 @@ const state = {
   query: '',
   rarity: null,
   colour: '', // '' = every version, 'none' = unpainted, else a paint name
-  sameCar: true,
+  sameCar: prefs.get('sameCar'),
   owned: null,
   target: null,
   paint: null,
@@ -169,6 +171,7 @@ function versionsOf(list, wanted) {
   for (const it of list) {
     if (!wanted && state.colour !== 'none' && state.colour) { /* one colour only */ } else if (!wanted) out.push({ it, paint: null });
     if (!it.Paintable || state.colour === 'none') continue;
+    if (!wanted && !state.colour && !prefs.get('painted') && it.Category !== 'body') continue; // a car's paints are its only choices
     for (const p of state.paints) {
       if (wanted ? wanted.includes(p.name) : !state.colour || state.colour === p.name) out.push({ it, paint: p });
     }
@@ -424,6 +427,7 @@ function renderView() {
   if (v === 'swaps') return renderSwaps();
   if (v === 'presets') return renderPresets();
   if (v === 'ball') return renderBall();
+  if (v === 'settings') return renderSettings();
 }
 
 function setTitle(title, sub) {
@@ -457,7 +461,7 @@ function renderCatalog() {
         <option value="none" ${state.colour === 'none' ? 'selected' : ''}>Sans peinture</option>
         ${state.paints.map((p) => `<option value="${esc(p.name)}" ${state.colour === p.name ? 'selected' : ''}>${esc(paintName(p))}</option>`).join('')}
       </select>` : ''}
-      ${decalPick ? `<label class="toggle"><input type="checkbox" id="same-car" ${state.sameCar ? 'checked' : ''}>Seulement pour ${esc(state.owned.CompatibleBodyName)}</label>` : ''}
+      ${decalPick ? `<label class="toggle"><input type="checkbox" class="switch" id="same-car" ${state.sameCar ? 'checked' : ''}>Seulement pour ${esc(state.owned.CompatibleBodyName)}</label>` : ''}
       <span class="spacer"></span>
       <span class="result-count">${plural(state.results.length, 'item', 'items')}</span>
     </div>
@@ -481,7 +485,7 @@ function cardHtml({ it, paint }) {
     : sel === 'sel-target' && !paint ? '<span class="tag target">À voir</span>'
     : swapped && !paint ? `<span class="tag swapped" title="Remplacé par ${esc(swapped.target.Product)}">Swappé</span>` : '';
   return `<button class="card ${sel} ${dim}" data-id="${it.ID}" data-paint-name="${esc(paint?.name || '')}" data-rc="${r.color}">
-    ${tag}${paint ? `<span class="paint-badge ${isLight(paint.rgb) ? 'light' : ''}" data-bg="${hex(paint.rgb)}">${esc(paintName(paint))}</span>` : ''}<div class="thumb ${thumbs.get(it.ID) ? 'has-img' : ''}" data-thumb="${it.ID}">${thumbInner(it)}</div>
+    ${tag}${paint ? `<span class="paint-badge ${isLight(paint.rgb) ? 'light' : ''}" title="${esc(paintName(paint))}" data-bg="${hex(paint.rgb)}">${esc(paintName(paint))}</span>` : ''}<div class="thumb ${thumbs.get(it.ID) ? 'has-img' : ''}" data-thumb="${it.ID}">${thumbInner(it)}</div>
     <div class="name" title="${esc(it.Product)}">${esc(it.Product)}</div>
     <div class="meta"><span class="rdot" data-bg="${r.color}"></span>${r.label}${it.Category === 'decal' && it.CompatibleBodyName ? `<span class="car">${esc(it.CompatibleBodyName)}</span>` : state.category === 'all' ? `<span class="car">${CAT[it.Category].label}</span>` : ''}</div>
   </button>`;
@@ -503,8 +507,14 @@ function appendCards() {
 let io;
 function observeSentinel() {
   io?.disconnect();
-  io = new IntersectionObserver((entries) => { if (entries.some((e) => e.isIntersecting)) appendCards(); }, { root: $('#view'), rootMargin: '600px' });
-  io.observe($('#sentinel'));
+  const sentinel = $('#sentinel');
+  io = new IntersectionObserver((entries) => {
+    if (!entries.some((e) => e.isIntersecting) || state.rendered >= state.results.length) return;
+    appendCards();
+    // Small tiles on a big screen: one page may not push the sentinel away.
+    io.unobserve(sentinel); io.observe(sentinel);
+  }, { root: $('#view'), rootMargin: '600px' });
+  io.observe(sentinel);
 }
 
 function renderSwaps() {
@@ -560,6 +570,45 @@ function renderBall() {
         </div>
       </div>
     </div>`;
+}
+
+const ACCENTS = [['blue', 'Bleu', '#0071e3'], ['purple', 'Violet', '#8944ab'], ['pink', 'Rose', '#cf2468'], ['red', 'Rouge', '#d70015'], ['orange', 'Orange', '#b84a00'], ['green', 'Vert', '#1d7f38'], ['grey', 'Graphite', '#636366']];
+
+function renderSettings() {
+  setTitle('Paramètres', 'Tes réglages restent sur ce PC.');
+  const { game, swaps, version } = state.status;
+  const row = (name, sub, control) => `<div class="set-row"><div><div>${name}</div>${sub ? `<div class="s">${sub}</div>` : ''}</div>${control}</div>`;
+  const choice = (key, label, options) => `<div class="segmented" role="group" aria-label="${label}">${options.map(([v, text]) => `<button data-pref="${key}" data-value="${v}" aria-pressed="${prefs.get(key) === v}">${text}</button>`).join('')}</div>`;
+  const toggle = (key, label) => `<input type="checkbox" class="switch" data-pref="${key}" aria-label="${label}" ${prefs.get(key) ? 'checked' : ''}>`;
+  const group = (title, rows) => `<section><h2>${title}</h2><div class="set-group">${rows.join('')}</div></section>`;
+  const view = $('#view');
+  view.innerHTML = `<div class="settings">
+    ${group('Apparence', [
+      row('Thème', '', choice('theme', 'Thème', [['light', 'Clair'], ['dark', 'Sombre'], ['auto', 'Auto']])),
+      row('Couleur', '', `<div class="accents" role="group" aria-label="Couleur">${ACCENTS.map(([v, name, c]) => `<button data-pref="accent" data-value="${v}" data-rc="${c}" title="${name}" aria-label="${name}" aria-pressed="${prefs.get('accent') === v}"></button>`).join('')}</div>`),
+      row('Taille des items', '', choice('size', 'Taille des items', [['small', 'Petite'], ['medium', 'Moyenne'], ['large', 'Grande']])),
+      row('Réduire les animations', '', toggle('calm', 'Réduire les animations')),
+    ])}
+    ${group('Catalogue', [
+      row('Afficher les versions peintes', 'Chaque couleur officielle apparaît comme un item à part.', toggle('painted', 'Afficher les versions peintes')),
+      row('Décals de la même voiture seulement', 'Le jeu ne sait pas afficher un décal prévu pour une autre voiture.', toggle('sameCar', 'Décals de la même voiture seulement')),
+    ])}
+    ${group('Jeu', [
+      row('Dossier du jeu', game.valid ? esc(game.path) : 'Introuvable', `<div class="end"><button class="btn sm" data-act="detect">Détecter</button><button class="btn sm" data-act="choose">Choisir…</button></div>`),
+      row('Sauvegardes', 'Les fichiers d’origine de chaque item modifié.', '<button class="btn sm" data-act="open-backups">Ouvrir le dossier</button>'),
+      row('Tout restaurer', swaps.length ? `${plural(swaps.length, 'swap actif', 'swaps actifs')}` : 'Aucun swap actif', `<button class="btn sm danger" data-act="restore-all" ${swaps.length ? '' : 'disabled'}>Restaurer</button>`),
+    ])}
+    ${group('À propos', [
+      row(`Wrap ${esc(version)}`, 'La version installée se met à jour toute seule au lancement. La version portable te prévient.', '<button class="btn sm" data-act="release-page">Voir la dernière version</button>'),
+    ])}
+  </div>`;
+  applyVars(view);
+}
+
+function setPref(key, value) {
+  prefs.set(key, value);
+  if (key === 'theme') api.setTheme(value);
+  if (key === 'sameCar') state.sameCar = value;
 }
 
 function renderPresets() {
@@ -735,6 +784,12 @@ document.addEventListener('click', (e) => {
     state.paint = sw.dataset.paint === '' ? null : state.paints[Number(sw.dataset.paint)];
     return renderComposer();
   }
+  const pref = e.target.closest('button[data-pref]');
+  if (pref) {
+    setPref(pref.dataset.pref, pref.dataset.value);
+    pref.parentElement.querySelectorAll('button').forEach((b) => b.setAttribute('aria-pressed', b === pref));
+    return;
+  }
   const r = e.target.closest('[data-rarity]');
   if (r) { state.rarity = r.dataset.rarity || null; return renderView(); }
   const card = e.target.closest('.card[data-id]');
@@ -744,7 +799,8 @@ document.addEventListener('click', (e) => {
 document.addEventListener('change', (e) => {
   if (e.target.id === 'colour-select') { state.colour = e.target.value; renderView(); }
   if (e.target.id === 'rarity-select') { state.rarity = e.target.value || null; renderView(); }
-  if (e.target.id === 'same-car') { state.sameCar = e.target.checked; renderView(); }
+  if (e.target.dataset.pref) setPref(e.target.dataset.pref, e.target.checked);
+  if (e.target.id === 'same-car') { setPref('sameCar', e.target.checked); renderView(); }
   if (e.target.id === 'paint-custom') {
     const v = e.target.value;
     state.paint = { name: 'Custom', rgb: [1, 3, 5].map((i) => parseInt(v.slice(i, i + 2), 16)) };
@@ -769,6 +825,7 @@ document.addEventListener('keydown', (e) => {
 // ------------------------------------------------------------------ boot --
 async function boot() {
   hydrateIcons();
+  api.setTheme(prefs.get('theme'));
   const [items, status, presets, paints] = await Promise.all([api.listItems(), api.getStatus(), api.listPresets(), api.listPaints()]);
   state.paints = paints;
   state.items = items.map((i) => ({ ...i, _key: norm(`${i.Product} ${i.CompatibleBodyName || ''} ${i.AssetPackage}`) }));

@@ -394,6 +394,12 @@ impl Thumbs {
         self.cache_dir.join(format!("{safe}.png"))
     }
 
+    /// Path of the cached PNG of the item's picture, made on first use.
+    pub fn file(&self, item: &Item) -> Option<PathBuf> {
+        self.png(item)?;
+        candidates(item).into_iter().map(|(p, _)| self.cache_path(&p)).find(|c| c.is_file())
+    }
+
     /// PNG bytes of the item's picture, or None if the game has none that
     /// Wrap can read.
     pub fn png(&self, item: &Item) -> Option<Vec<u8>> {

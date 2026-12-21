@@ -21,7 +21,6 @@ Tout ce qui contredit ce que Wrap promet :
 - une **connexion réseau**, quelle qu'elle soit ;
 - une **écriture en dehors** du dossier `CookedPCConsole` du jeu (hors du dossier de données de Wrap) ;
 - une **restauration** qui remet un fichier faux, altéré ou plus ancien ;
-- une modification faite **pendant que le jeu tourne** ;
 - un **preset** importé qui provoque autre chose qu'une liste de swaps ;
 - une **release** dont le fichier ne correspond pas à son SHA-256 publié ou à son attestation de provenance ;
 - la lecture de **données personnelles** (jetons de connexion, cookies, fichiers sans rapport avec le jeu).
@@ -55,7 +54,6 @@ Anything that breaks Wrap's promises:
 - a **network connection** of any kind;
 - a **write outside** the game's `CookedPCConsole` folder (other than Wrap's own data folder);
 - a **restore** that puts back a wrong, tampered or older file;
-- a change made **while the game is running**;
 - an imported **preset** that does anything other than list swaps;
 - a **release** file that does not match its published SHA-256 or provenance attestation;
 - reading **personal data** (login tokens, cookies, files unrelated to the game).

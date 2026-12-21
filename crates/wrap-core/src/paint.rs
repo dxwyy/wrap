@@ -110,6 +110,20 @@ fn recolor_triplet(d: &mut [u8], o: usize, target: [u8; 3]) -> bool {
     true
 }
 
+/// An 8-bit colour stored as B, G, R, A.
+fn recolor_bgra(d: &mut [u8], o: usize, target: [u8; 3]) -> bool {
+    let c = [d[o + 2], d[o + 1], d[o]].map(|v| v as f32 / 255.0);
+    let n = recolor(c, target);
+    if n == c {
+        return false;
+    }
+    let to = |v: f32| (v.clamp(0.0, 1.0) * 255.0).round() as u8;
+    d[o + 2] = to(n[0]);
+    d[o + 1] = to(n[1]);
+    d[o] = to(n[2]);
+    true
+}
+
 /// A baked distribution table: [min, max, then RGB triplets].
 fn recolor_table(d: &mut [u8], o: usize, size: usize, target: [u8; 3]) -> usize {
     if size < 4 {
@@ -187,6 +201,18 @@ pub fn recolor_package(file: &[u8], package_name: &str, keys: &KeyRing, target: 
             if named_colour || colour_dists.contains(&i) {
                 for p in ps.iter().filter(|p| matches!(p.path.as_str(), "Constant" | "MinValueVec" | "MaxValueVec" | "MinInput" | "MaxInput") && p.inner == "Vector") {
                     changed += recolor_triplet(d, base + p.at, target) as usize;
+                }
+            }
+        }
+        // Boost/FX actors: the glow cast on the car (headlights, body) and
+        // colour parameters handed to particles, as floats or as bytes.
+        if class.starts_with("FXActor") || class.starts_with("FXTrait") {
+            for p in ps.iter() {
+                let leaf = p.path.rsplit('.').next().unwrap_or("");
+                if p.inner == "LinearColor" && leaf.to_ascii_lowercase().contains("colo") {
+                    changed += recolor_triplet(d, base + p.at, target) as usize;
+                } else if p.inner == "Color" && p.size == 4 {
+                    changed += recolor_bgra(d, base + p.at, target) as usize;
                 }
             }
         }

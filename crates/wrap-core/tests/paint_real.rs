@@ -288,3 +288,116 @@ fn ball_skin_applies_and_restores() {
     m.restore_all(false).unwrap();
     assert_eq!(snapshot(&cooked), before, "byte-for-byte original after restore");
 }
+
+/// A custom title over every interface package: one swap, undone as one.
+#[test]
+fn custom_title_applies_and_restores() {
+    let Some(dir) = std::env::var_os("WRAP_SAMPLE_DIR").map(std::path::PathBuf::from) else { return };
+    let tmp = tempfile::tempdir().unwrap();
+    let cooked = tmp.path().join("rocketleague/TAGame/CookedPCConsole");
+    fs::create_dir_all(&cooked).unwrap();
+    for f in ["TAGame.upk", "Engine.upk"] {
+        fs::write(cooked.join(f), b"x").unwrap();
+    }
+    for p in wrap_core::title::PACKAGES {
+        let f = if p == "Startup" { "Startup.upk".to_string() } else { format!("{p}_SF.upk") };
+        if !dir.join(&f).is_file() {
+            eprintln!("{f} not in WRAP_SAMPLE_DIR: skipped");
+            return;
+        }
+        fs::copy(dir.join(&f), cooked.join(&f)).unwrap();
+    }
+    let before = snapshot(&cooked);
+    let keys = KeyRing::load(wrap_core::BUNDLED_KEYS, wrap_core::BUNDLED_KEYS_MAP);
+    let items = wrap_core::load_items(wrap_core::BUNDLED_ITEMS).unwrap();
+    let mut m = Manager::open(tmp.path().join("data"), items, keys).unwrap();
+    m.set_game_path(&cooked).unwrap();
+
+    assert!(m.apply_title("Rookie", "Le plus fort", [255, 0, 0], true).is_err(), "refused while the game runs");
+    assert!(m.apply_title("Rookie", " ", [255, 0, 0], false).is_err(), "no text");
+    assert_eq!(snapshot(&cooked), before, "a refusal writes nothing");
+
+    m.apply_title("Rookie", "Le plus fort", [255, 0, 0], false).unwrap();
+    m.apply_title("Rookie", "Le meilleur", [0, 200, 255], false).unwrap(); // over the first one
+    let s = m.status(false);
+    assert_eq!((s.swaps.len(), s.swaps[0].state, s.changed_files.len()), (1, SwapState::Active, 0));
+    assert_eq!(s.swaps[0].skin.as_deref(), Some("ROOKIE → LE MEILLEUR"));
+    let after = snapshot(&cooked);
+    assert_eq!(before.iter().zip(&after).filter(|(a, b)| a != b).count(), wrap_core::title::PACKAGES.len());
+
+    // A game update replaces one file: the title shows as changed, and undoing
+    // it leaves that file alone.
+    fs::write(cooked.join("GFX_Hud_SF.upk"), b"new version").unwrap();
+    assert_eq!(m.status(false).swaps[0].state, SwapState::Overwritten);
+    assert_eq!(m.restore_all(false).unwrap(), 1);
+    assert_eq!(fs::read(cooked.join("GFX_Hud_SF.upk")).unwrap(), b"new version");
+    fs::copy(dir.join("GFX_Hud_SF.upk"), cooked.join("GFX_Hud_SF.upk")).unwrap();
+    assert_eq!(snapshot(&cooked), before, "byte-for-byte original after restore");
+    assert!(m.status(false).swaps.is_empty());
+}
+
+/// The boost gauge's logo and the title share the HUD's file: each can be
+/// changed and undone without touching the other.
+#[test]
+fn gauge_logo_and_title_live_together() {
+    let Some(dir) = std::env::var_os("WRAP_SAMPLE_DIR").map(std::path::PathBuf::from) else { return };
+    let name = |p: &str| if p == "Startup" { "Startup.upk".to_string() } else { format!("{p}_SF.upk") };
+    if wrap_core::title::PACKAGES.iter().any(|p| !dir.join(name(p)).is_file()) {
+        eprintln!("interface packages not all in WRAP_SAMPLE_DIR: skipped");
+        return;
+    }
+    let tmp = tempfile::tempdir().unwrap();
+    let cooked = tmp.path().join("rocketleague/TAGame/CookedPCConsole");
+    fs::create_dir_all(&cooked).unwrap();
+    for f in ["TAGame.upk", "Engine.upk"] {
+        fs::write(cooked.join(f), b"x").unwrap();
+    }
+    for p in wrap_core::title::PACKAGES {
+        fs::copy(dir.join(name(p)), cooked.join(name(p))).unwrap();
+    }
+    let before = snapshot(&cooked);
+    let hud = cooked.join("GFX_Hud_SF.upk");
+    let keys = KeyRing::load(wrap_core::BUNDLED_KEYS, wrap_core::BUNDLED_KEYS_MAP);
+    let items = wrap_core::load_items(wrap_core::BUNDLED_ITEMS).unwrap();
+    let mut m = Manager::open(tmp.path().join("data"), items, keys.clone()).unwrap();
+    m.set_game_path(&cooked).unwrap();
+    // (movie, gauge background) in the HUD's file.
+    let parts = || {
+        let pkg = Package::open(&fs::read(&hud).unwrap(), "GFX_Hud_SF.upk", &keys).unwrap();
+        let get = |class: &str, name: &str| pkg.exports.iter().find(|e| pkg.class_of(e) == class && pkg.name(e.name) == name).unwrap().data.clone();
+        (get("SwfMovie", "HUD"), get("Texture2D", "BoostMeter_Background"))
+    };
+    let own = parts();
+    let logo = wrap_core::thumbs::encode_png(&wrap_core::thumbs::Image { width: 300, height: 300, rgba: [0, 120, 255, 255].repeat(300 * 300) }).unwrap();
+
+    m.apply_gauge(&logo, "logo", false).unwrap();
+    let gauge = parts();
+    assert!(gauge.0 == own.0 && gauge.1 != own.1);
+    assert_eq!(gauge.1.len(), own.1.len());
+    let shown = wrap_core::texture::read_png(&m.gauge_picture().unwrap()).unwrap();
+    assert!(shown.rgba[(128 * 256 + 128) * 4 + 2] > 200, "the logo is in the middle");
+
+    m.apply_title("Rookie", "Le plus fort", [255, 0, 0], false).unwrap();
+    let both = parts();
+    assert!(both.0 != own.0 && both.1 == gauge.1);
+    let s = m.status(false);
+    assert_eq!((s.swaps.len(), s.changed_files.len()), (2, 0));
+
+    // Change the title again, then undo the gauge first.
+    m.apply_title("Rookie", "Le meilleur", [0, 255, 0], false).unwrap();
+    assert!(parts().1 == gauge.1);
+    let id = |m: &Manager, item: i64| m.status(false).swaps.iter().find(|s| s.owned.id == item).unwrap().id.clone();
+    let gauge_id = id(&m, wrap_core::manager::GAUGE_ID);
+    m.revert_swap(&gauge_id, false).unwrap();
+    let title = parts();
+    assert!(title.0 != own.0 && title.1 == own.1);
+    assert_eq!((m.status(false).swaps.len(), m.status(false).changed_files.len()), (1, 0));
+
+    // The other way round: gauge over a title, undo the title first.
+    m.apply_gauge(&logo, "logo", false).unwrap();
+    assert!(parts() == (title.0, gauge.1.clone()));
+    m.revert_swap("title", false).unwrap();
+    assert!(parts() == gauge);
+    m.restore_all(false).unwrap();
+    assert_eq!(snapshot(&cooked), before, "byte-for-byte original after restore");
+}

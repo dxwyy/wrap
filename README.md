@@ -18,6 +18,8 @@ Wrap est open source, se met à jour tout seul depuis ce dépôt (c'est sa **seu
 - **Swaps cosmétiques** : roues, boosts, goal explosions, trails, antennes, toppers, décals, bannières et bordures d'avatar. Les voitures peuvent être peintes, mais pas remplacées par une autre.
 - **Versions peintes** : la version peinte officielle de chaque item est dans la liste, comme un item à part (la traînée Classic en noir, une jante en Blanc titane…). Wrap applique les règles et les couleurs que le jeu a prévues pour cet item. Une couleur libre est aussi possible, et les items sans version peinte, comme l'Alpha Boost, sont recolorés directement. La peinture de ton propre item dans l'inventaire ne déteint plus sur l'item affiché à sa place.
 - **Texture de ballon** : mets ta propre image sur le ballon standard, en PNG ou depuis le `item.json` d'un pack de textures fait pour BakkesMod. L'image est rangée entière dans le fichier du ballon, et le cache de textures partagé du jeu n'est jamais modifié.
+- **Logo dans la jauge de boost** : mets ton image (PNG, JPG ou WebP) derrière le chiffre du boost. Seul le fond de la jauge change dans le fichier du HUD.
+- **Titre personnalisé** (expérimental) : affiche le texte de ton choix, avec un halo néon de la couleur de ton choix, à la place d'un de tes titres. Toi seul le vois. Contrairement aux swaps, il modifie l'interface du jeu (13 fichiers, dont `Startup.upk`), ce qui est plus risqué.
 - **Recherche tolérante aux fautes** sur 8 259 items, avec filtres par catégorie et par rareté. Les décals peuvent être limités à la voiture concernée.
 - **Images des items** lues directement dans ton installation du jeu, jamais téléchargées.
 - **Mises à jour automatiques** : au lancement, Wrap installe la dernière version publiée ici, après avoir vérifié sa signature.
@@ -109,6 +111,7 @@ L'interface peut aussi être développée dans un navigateur, sans le jeu ni Win
 - Les swaps ne sont visibles que chez toi.
 - Un décal ne peut remplacer qu'un décal de la même voiture.
 - La texture de ballon s'applique au ballon des modes classiques. Elle doit suivre la disposition de la texture d'origine (2048×2048), sinon elle s'affiche déformée.
+- Un titre personnalisé remplace un texte par un autre : si un autre joueur porte le même titre, tu verras aussi ton texte sur lui. Les titres qui contiennent un compteur de statistiques changent de texte et ne sont pas reconnus.
 - La peinture reprend les données du jeu, mais certains items ont des réglages que Wrap ne reproduit pas encore exactement. Si une version peinte ne ressemble pas à celle du jeu, ouvre une issue avec le nom de l'item.
 - La version portable prévient qu'une mise à jour existe, mais ne peut pas se remplacer elle-même. Les versions 0.1.x n'ont pas les mises à jour automatiques : il faut installer la 0.2.0 à la main une fois.
 - La lecture des images a été testée sur des fichiers reconstitués selon le format du jeu. Si une image ne peut pas être lue, l'icône de la catégorie s'affiche à la place.

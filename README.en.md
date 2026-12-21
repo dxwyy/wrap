@@ -18,6 +18,8 @@ Wrap is open source, updates itself from this repository (its **only network con
 - **Cosmetic swaps**: wheels, boosts, goal explosions, trails, antennas, toppers, decals, banners and avatar borders. Cars can be painted, but not replaced by another car.
 - **Painted versions**: each item's official painted version is in the list as an item of its own (the Classic trail in Black, a wheel in Titanium White…). Wrap applies the rules and colours the game sets for that item. Any custom colour works too, and items without a painted version, such as Gold Rush ("Alpha Boost"), are recoloured directly. The inventory paint of your own item no longer bleeds onto the item shown in its place.
 - **Ball texture**: put your own picture on the standard ball, as a PNG or from the `item.json` of a texture pack made for BakkesMod. The picture is stored whole in the ball's package; the game's shared texture cache is never changed.
+- **Logo in the boost gauge**: put your picture (PNG, JPG or WebP) behind the boost number. Only the gauge's background changes in the HUD's file.
+- **Custom title** (experimental): shows the text of your choice, with a neon glow in the colour of your choice, in place of one of your titles. Only you see it. Unlike swaps, it changes the game's interface (13 files, `Startup.upk` included), which is riskier.
 - **Typo-tolerant search** across 8,259 items, with category and rarity filters. Decals can be limited to their car.
 - **Item pictures** read from your own game install, never downloaded.
 - **Automatic updates**: on start, Wrap installs the latest version published here, after checking its signature.
@@ -111,6 +113,7 @@ The interface can also be worked on in a browser, without the game or Windows: s
 - Swaps are visible only to you.
 - A decal can only replace a decal for the same car.
 - The ball texture applies to the ball of the standard modes. It must follow the layout of the original texture (2048×2048), or it shows distorted.
+- A custom title replaces one text with another: if another player wears the same title, you will see your text on them too. Titles that hold a stat counter change their text and are not recognized.
 - Paint follows the game's own data, but some items have settings Wrap does not reproduce exactly yet. If a painted version does not look like the game's, open an issue with the item's name.
 - The portable version tells you about an update but cannot replace itself. Versions 0.1.x have no automatic updates: install 0.2.0 by hand once.
 - Picture reading was tested on files rebuilt to the game's format. When a picture can't be read, the category icon is shown instead.

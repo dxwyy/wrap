@@ -441,3 +441,21 @@ impl EditPackage {
         Ok(out)
     }
 }
+
+/// Copies the objects of one class from a package into another version of the
+/// same package: how two changes to one file are kept apart.
+pub fn copy_objects(into: &[u8], from: &[u8], class: &str, keys: &[[u8; 32]]) -> io::Result<Vec<u8>> {
+    let mut pkg = EditPackage::open(into, keys)?;
+    let from = EditPackage::open(from, keys)?;
+    let same_names = pkg.names.iter().map(|n| &n.text).eq(from.names.iter().map(|n| &n.text));
+    let same_objects = pkg.exports.iter().map(|e| (e.name, e.class)).eq(from.exports.iter().map(|e| (e.name, e.class)));
+    if !same_names || !same_objects {
+        return Err(bad("these files are not versions of the same package"));
+    }
+    for (i, e) in from.exports.iter().enumerate() {
+        if from.object_name(e.class) == class {
+            pkg.exports[i].data = e.data.clone();
+        }
+    }
+    pkg.write()
+}

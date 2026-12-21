@@ -41,10 +41,12 @@ impl App {
     }
 }
 
+// Async, like everything that may wait for a long write: the window would
+// freeze otherwise.
 #[tauri::command]
-fn get_status(app: State<App>) -> Status {
+async fn get_status(app: State<'_, App>) -> Res<Status> {
     let running = app.game_running();
-    app.core().status(running)
+    Ok(app.core().status(running))
 }
 
 #[tauri::command]
@@ -104,13 +106,33 @@ fn list_paints() -> Vec<Paint> {
     wrap_core::paint::PAINTS.iter().map(|(n, rgb)| Paint { name: n.to_string(), rgb: *rgb }).collect()
 }
 
+/// Puts a logo behind the boost gauge. `png` is base64: the page turns any
+/// picture the user picks into a PNG.
 #[tauri::command]
-fn revert_swap(app: State<App>, swap_id: String) -> Res<()> {
+async fn apply_gauge(app: State<'_, App>, name: String, png: String) -> Res<SwapRecord> {
+    let png = wrap_core::texture::from_base64(&png).map_err(err)?;
+    app.core().apply_gauge(&png, &name, false).map_err(err)
+}
+
+#[tauri::command]
+async fn gauge_picture(app: State<'_, App>) -> Res<String> {
+    app.core().gauge_picture().map(|png| wrap_core::thumbs::data_url(&png)).map_err(err)
+}
+
+/// Shows `custom` in place of the player title `owned`, in neon.
+#[tauri::command]
+async fn apply_title(app: State<'_, App>, owned: String, custom: String, color: [u8; 3]) -> Res<()> {
+    let running = app.game_running();
+    app.core().apply_title(&owned, &custom, color, running).map_err(err)
+}
+
+#[tauri::command]
+async fn revert_swap(app: State<'_, App>, swap_id: String) -> Res<()> {
     app.core().revert_swap(&swap_id, false).map_err(err)
 }
 
 #[tauri::command]
-fn restore_all(app: State<App>) -> Res<usize> {
+async fn restore_all(app: State<'_, App>) -> Res<usize> {
     app.core().restore_all(false).map_err(err)
 }
 
@@ -227,6 +249,9 @@ fn main() {
             choose_game_dir,
             apply_swap,
             apply_ball_skin,
+            apply_title,
+            apply_gauge,
+            gauge_picture,
             revert_swap,
             restore_all,
             dismiss_changes,

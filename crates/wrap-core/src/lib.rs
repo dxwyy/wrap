@@ -13,6 +13,7 @@ pub mod presets;
 pub mod testkit;
 pub mod texture;
 pub mod thumbs;
+pub mod title;
 pub mod upk;
 
 use serde::{Deserialize, Serialize};

@@ -8,16 +8,25 @@ use crate::guard::GameDir;
 use crate::presets::{Preset, PresetStore, PresetSwap};
 use crate::upk::crypto::KeyRing;
 use crate::official;
+use crate::thumbs::Image;
+use crate::upk::edit::copy_objects;
+use crate::upk::package::Package;
 use crate::upk::swap;
 use crate::paint::Paint;
-use crate::{now_ms, sha256_hex, write_atomic, Error, Item, Result};
+use crate::{now_ms, sha256_hex, title, write_atomic, Error, Item, Result};
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
+use std::cell::RefCell;
+use std::collections::{HashMap, HashSet};
 
 /// Id of the standard ball in swap records (not an inventory item).
 pub const BALL_ID: i64 = -1;
 const BALL_PACKAGE: &str = "GameInfo_Soccar";
 const BALL_TEXTURE: &str = "Ball_Default00_D";
+
+/// Id of the player title in swap records, and the id its records share:
+/// one title is spread over the files of [`title::PACKAGES`].
+pub const TITLE_ID: i64 = -2;
+const TITLE_SWAP: &str = "title";
 
 fn ball_item() -> &'static Item {
     static BALL: std::sync::OnceLock<Item> = std::sync::OnceLock::new();
@@ -37,8 +46,29 @@ fn ball_item() -> &'static Item {
         compatible_body_name: None,
     })
 }
+
+/// Id of the boost gauge's background in swap records.
+pub const GAUGE_ID: i64 = -3;
+const GAUGE_PACKAGE: &str = "GFX_Hud";
+const GAUGE_TEXTURE: &str = "BoostMeter_Background";
+
+/// Class of the objects a title or a picture changes.
+fn changed_class(id: i64) -> &'static str {
+    if id == TITLE_ID { "SwfMovie" } else { "Texture2D" }
+}
+
+fn gauge_item() -> &'static Item {
+    static GAUGE: std::sync::OnceLock<Item> = std::sync::OnceLock::new();
+    GAUGE.get_or_init(|| Item { id: GAUGE_ID, product: "Jauge de boost".into(), slot: "Gauge".into(), category: "gauge".into(), ..ball_item().clone() })
+}
+
+fn title_item() -> &'static Item {
+    static TITLE: std::sync::OnceLock<Item> = std::sync::OnceLock::new();
+    TITLE.get_or_init(|| Item { id: TITLE_ID, product: "Titre".into(), slot: "Title".into(), category: "title".into(), ..ball_item().clone() })
+}
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::time::SystemTime;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -56,7 +86,7 @@ pub struct SwapRecord {
     pub target_id: i64,
     #[serde(default)]
     pub paint: Option<Paint>,
-    /// Name of the user's picture, for a ball skin.
+    /// Name of the user's picture for a ball skin, or the two titles.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub skin: Option<String>,
     /// Package file changed in CookedPCConsole.
@@ -126,6 +156,8 @@ pub struct Manager {
     state: State,
     game: Option<GameDir>,
     backups: BackupStore,
+    /// Hashes by file, with the date and size they were computed for.
+    hashes: RefCell<HashMap<String, (SystemTime, u64, String)>>,
     pub presets: PresetStore,
 }
 
@@ -149,6 +181,7 @@ impl Manager {
             keys: Arc::new(keys),
             state,
             game,
+            hashes: RefCell::default(),
         };
         m.drop_orphan_backups()?;
         Ok(m)
@@ -161,6 +194,12 @@ impl Manager {
     pub fn item(&self, id: i64) -> Result<&Item> {
         if id == BALL_ID {
             return Ok(ball_item());
+        }
+        if id == TITLE_ID {
+            return Ok(title_item());
+        }
+        if id == GAUGE_ID {
+            return Ok(gauge_item());
         }
         self.by_id.get(&id).map(|&i| &self.items[i]).ok_or_else(|| Error::msg(format!("item {id} introuvable")))
     }
@@ -221,7 +260,29 @@ impl Manager {
     fn file_state(&self, rec: &SwapRecord) -> SwapState {
         let Ok(game) = self.game() else { return SwapState::Overwritten };
         let Ok(bytes) = game.read_file(&rec.file) else { return SwapState::Overwritten };
+        self.state_for(rec, &sha256_hex(&bytes))
+    }
+
+    /// Same, but reads a file again only when its date or size changed:
+    /// status is asked every few seconds, and some files weigh 50 MB.
+    fn file_state_seen(&self, rec: &SwapRecord) -> SwapState {
+        let Ok(game) = self.game() else { return SwapState::Overwritten };
+        let Some((date, size)) = std::fs::metadata(game.root().join(&rec.file)).ok().and_then(|m| Some((m.modified().ok()?, m.len()))) else {
+            return self.file_state(rec);
+        };
+        if let Some((d, s, hash)) = self.hashes.borrow().get(&rec.file) {
+            if (*d, *s) == (date, size) {
+                return self.state_for(rec, hash);
+            }
+        }
+        let Ok(bytes) = game.read_file(&rec.file) else { return SwapState::Overwritten };
         let hash = sha256_hex(&bytes);
+        let state = self.state_for(rec, &hash);
+        self.hashes.borrow_mut().insert(rec.file.clone(), (date, size, hash));
+        state
+    }
+
+    fn state_for(&self, rec: &SwapRecord, hash: &str) -> SwapState {
         if hash == rec.sha256_written {
             SwapState::Active
         } else if self.backups.entry(&rec.file).is_some_and(|e| e.sha256 == hash) {
@@ -232,7 +293,7 @@ impl Manager {
     }
 
     pub fn status(&self, game_running: bool) -> Status {
-        let swaps: Vec<SwapView> = self
+        let mut swaps: Vec<SwapView> = self
             .state
             .swaps
             .iter()
@@ -246,11 +307,19 @@ impl Manager {
                     sha256: r.sha256_written.clone(),
                     paint: r.paint.clone(),
                     skin: r.skin.clone(),
-                    state: self.file_state(r),
+                    state: self.file_state_seen(r),
                 })
             })
             .collect();
         let changed_files = swaps.iter().filter(|s| s.state != SwapState::Active).map(|s| s.file.clone()).collect();
+        // A title is one swap over many files: show it once, as changed when
+        // any of its files is.
+        let changed: HashMap<String, SwapState> = swaps.iter().filter(|s| s.state != SwapState::Active).map(|s| (s.id.clone(), s.state)).collect();
+        let mut seen = HashSet::new();
+        swaps.retain(|s| seen.insert(s.id.clone()));
+        for s in &mut swaps {
+            s.state = changed.get(&s.id).copied().unwrap_or(s.state);
+        }
         Status {
             game: GameInfo {
                 path: self.game.as_ref().map(|g| g.root().display().to_string()),
@@ -379,11 +448,21 @@ impl Manager {
         official.or_else(|_| crate::paint::recolor_package(bytes, file, &self.keys, paint.rgb).map(|r| r.0))
     }
 
+    /// Writes a file whose records all describe `data`, once they say so.
+    fn write_recorded(&mut self, game: &GameDir, file: &str, data: &[u8]) -> Result<()> {
+        let hash = sha256_hex(data);
+        for r in self.state.swaps.iter_mut().filter(|r| r.file == file) {
+            r.sha256_written = hash.clone();
+        }
+        self.save()?;
+        game.write_file(file, data)
+    }
+
     /// Records the change first, then writes. A crash in between leaves a
     /// record whose file is still original, which status reports as reverted.
     fn write_swap(&mut self, game: &GameDir, owned_id: i64, target_id: i64, paint: Option<Paint>, skin: Option<String>, file: String, data: &[u8]) -> Result<SwapRecord> {
         let rec = SwapRecord {
-            id: format!("{owned_id}-{}", now_ms()),
+            id: if owned_id == TITLE_ID { TITLE_SWAP.into() } else { format!("{owned_id}-{}", now_ms()) },
             owned_id,
             target_id,
             paint,
@@ -392,10 +471,9 @@ impl Manager {
             applied_at: now_ms(),
             sha256_written: sha256_hex(data),
         };
-        self.state.swaps.retain(|r| r.file != file);
+        self.state.swaps.retain(|r| r.file != file || r.owned_id != owned_id);
         self.state.swaps.insert(0, rec.clone());
-        self.save()?;
-        game.write_file(&file, data)?;
+        self.write_recorded(game, &file, data)?;
         if sha256_hex(&game.read_file(&file)?) != rec.sha256_written {
             return Err(Error::msg(format!("{file}: le fichier écrit ne correspond pas à ce qui était prévu")));
         }
@@ -405,20 +483,47 @@ impl Manager {
     /// Puts the user's picture (`png`, laid out like the standard ball's
     /// colour texture) on the standard ball. Shown only on this PC.
     pub fn apply_ball_skin(&mut self, png: &[u8], name: &str, game_running: bool) -> Result<SwapRecord> {
+        let img = crate::texture::read_png(png)?;
+        self.apply_picture(BALL_ID, BALL_PACKAGE, BALL_TEXTURE, name, game_running, |_| Ok(img))
+    }
+
+    /// Puts the user's logo (`png`) behind the boost gauge's number. Shown
+    /// only on this PC.
+    pub fn apply_gauge(&mut self, png: &[u8], name: &str, game_running: bool) -> Result<SwapRecord> {
+        let logo = crate::texture::read_png(png)?;
+        self.apply_picture(GAUGE_ID, GAUGE_PACKAGE, GAUGE_TEXTURE, name, game_running, |back| Ok(crate::texture::gauge_background(&back?, &logo)))
+    }
+
+    /// The boost gauge's background as the game shows it now, as a PNG.
+    pub fn gauge_picture(&self) -> Result<Vec<u8>> {
+        let game = self.game()?;
+        let file = game.find_package(GAUGE_PACKAGE).ok_or_else(|| Error::msg("Fichier de la jauge introuvable dans le jeu."))?;
+        crate::thumbs::encode_png(&self.read_texture(&game.read_file(&file)?, &file, GAUGE_TEXTURE)?)
+    }
+
+    fn read_texture(&self, bytes: &[u8], file: &str, texture: &str) -> Result<Image> {
+        let pkg = Package::open(bytes, file, &self.keys)?;
+        let found = pkg.exports.iter().find(|e| pkg.class_of(e) == "Texture2D" && pkg.name(e.name) == texture);
+        found.and_then(|e| crate::thumbs::texture_image(&pkg, e, u32::MAX)).ok_or_else(|| Error::msg(format!("Texture {texture} introuvable dans {file}.")))
+    }
+
+    /// Replaces one texture with what `draw` makes of the original one.
+    fn apply_picture(&mut self, id: i64, package: &str, texture: &str, name: &str, game_running: bool, draw: impl FnOnce(Result<Image>) -> Result<Image>) -> Result<SwapRecord> {
         if game_running {
             return Err(Error::GameRunning);
         }
-        let img = crate::texture::read_png(png)?;
         let game = self.game()?.clone();
-        let file = game.find_package(BALL_PACKAGE).ok_or_else(|| Error::msg(format!("Fichier du ballon introuvable dans le jeu ({BALL_PACKAGE}).")))?;
-        if let Some(other) = self.state.swaps.iter().find(|r| r.file == file) {
-            if self.file_state(other) == SwapState::Overwritten {
-                return Err(Error::msg("Le jeu a remplacé ce fichier (mise à jour ?). Nettoie les swaps signalés avant de recommencer."));
-            }
+        let file = game.find_package(package).ok_or_else(|| Error::msg(format!("Fichier introuvable dans le jeu ({package}).")))?;
+        if self.state.swaps.iter().any(|r| r.file == file && self.file_state(r) == SwapState::Overwritten) {
+            return Err(Error::msg("Le jeu a remplacé ce fichier (mise à jour ?). Nettoie les swaps signalés avant de recommencer."));
         }
         let fresh_backup = self.backups.entry(&file).is_none();
         self.backups.ensure(&game, &file)?;
-        let built = self.backups.original(&file).and_then(|orig| crate::texture::replace_texture(&orig, &file, BALL_TEXTURE, &img, &self.keys));
+        let built = self.backups.original(&file).and_then(|orig| {
+            let img = draw(self.read_texture(&orig, &file, texture))?;
+            let out = crate::texture::replace_texture(&orig, &file, texture, &img, &self.keys)?;
+            self.keep_other_change(&game, &file, id, out)
+        });
         let out = match built {
             Ok(out) => out,
             Err(e) => {
@@ -429,7 +534,62 @@ impl Manager {
             }
         };
         let name: String = name.chars().filter(|c| !c.is_control()).take(80).collect();
-        self.write_swap(&game, BALL_ID, BALL_ID, None, Some(name), file, &out)
+        self.write_swap(&game, id, id, None, Some(name), file, &out)
+    }
+
+    /// The title and the boost gauge both change the HUD's file, one its
+    /// movies and the other its textures. `out` is that file with only change
+    /// `id`: adds the other one when it is active.
+    fn keep_other_change(&self, game: &GameDir, file: &str, id: i64, out: Vec<u8>) -> Result<Vec<u8>> {
+        if !self.state.swaps.iter().any(|r| r.file == file && r.owned_id != id) {
+            return Ok(out);
+        }
+        Ok(copy_objects(&game.read_file(file)?, &out, changed_class(id), &self.keys.all)?)
+    }
+
+    /// Shows `custom` in place of the player title `owned`, in every menu of
+    /// the game, with a neon glow in `color`. All files change, or none.
+    /// Shown only on this PC.
+    pub fn apply_title(&mut self, owned: &str, custom: &str, color: [u8; 3], game_running: bool) -> Result<()> {
+        if game_running {
+            return Err(Error::GameRunning);
+        }
+        let title = title::Title { owned: title::clean(owned)?, custom: title::clean(custom)?, color };
+        let game = self.game()?.clone();
+        if self.state.swaps.iter().any(|r| [TITLE_ID, GAUGE_ID].contains(&r.owned_id) && self.file_state(r) == SwapState::Overwritten) {
+            return Err(Error::msg("Le jeu a remplacé ce fichier (mise à jour ?). Nettoie les swaps signalés avant de recommencer."));
+        }
+        // Build everything before the first write.
+        let mut built = Vec::new();
+        for package in title::PACKAGES {
+            let file = game.find_package(package).ok_or_else(|| Error::msg(format!("Fichier d'interface introuvable dans le jeu ({package}).")))?;
+            let original = match self.backups.entry(&file) {
+                Some(_) => self.backups.original(&file)?,
+                None => game.read_file(&file)?,
+            };
+            if let Some(out) = title::retitle_package(&original, &file, &self.keys, &title)? {
+                let out = self.keep_other_change(&game, &file, TITLE_ID, out)?;
+                built.push((file, out));
+            }
+        }
+        if built.is_empty() {
+            return Err(Error::msg("Aucun titre trouvé dans l'interface du jeu."));
+        }
+        let label = format!("{} → {}", title.owned, title.custom);
+        let neon = Paint { name: "Custom".into(), rgb: color };
+        for (file, out) in built {
+            let done = self.backups.ensure(&game, &file).and_then(|_| self.write_swap(&game, TITLE_ID, TITLE_ID, Some(neon.clone()), Some(label.clone()), file, &out));
+            if let Err(e) = done {
+                if !self.state.swaps.iter().any(|r| r.id == TITLE_SWAP) {
+                    return Err(e); // nothing written yet
+                }
+                return Err(match self.revert_swap(TITLE_SWAP, false) {
+                    Ok(()) => e,
+                    Err(undo) => Error::msg(format!("{e} Certains fichiers n'ont pas pu être remis : {undo}")),
+                });
+            }
+        }
+        Ok(())
     }
 
     /// Undoes one swap. A file the game already replaced is left alone: the
@@ -438,16 +598,29 @@ impl Manager {
         if game_running {
             return Err(Error::GameRunning);
         }
-        let rec = self.state.swaps.iter().find(|r| r.id == id).cloned().ok_or_else(|| Error::msg("swap introuvable"))?;
-        match self.file_state(&rec) {
-            SwapState::Active => {
-                let game = self.game()?.clone();
-                self.backups.restore(&game, &rec.file)?;
-            }
-            SwapState::Overwritten | SwapState::Reverted => self.backups.forget(&rec.file)?,
+        let recs: Vec<SwapRecord> = self.state.swaps.iter().filter(|r| r.id == id).cloned().collect();
+        if recs.is_empty() {
+            return Err(Error::msg("swap introuvable"));
         }
-        self.state.swaps.retain(|r| r.id != id);
-        self.save()
+        for rec in recs {
+            match self.file_state(&rec) {
+                SwapState::Active => {
+                    let game = self.game()?.clone();
+                    if self.state.swaps.iter().any(|r| r.file == rec.file && r.owned_id != rec.owned_id) {
+                        // Put back this change's objects, keep the other's.
+                        let original = self.backups.original(&rec.file)?;
+                        let out = copy_objects(&game.read_file(&rec.file)?, &original, changed_class(rec.owned_id), &self.keys.all)?;
+                        self.write_recorded(&game, &rec.file, &out)?;
+                    } else {
+                        self.backups.restore(&game, &rec.file)?;
+                    }
+                }
+                SwapState::Overwritten | SwapState::Reverted => self.backups.forget(&rec.file)?,
+            }
+            self.state.swaps.retain(|r| r.file != rec.file || r.owned_id != rec.owned_id);
+            self.save()?;
+        }
+        Ok(())
     }
 
     /// Restores every file. Returns how many swaps were undone.
@@ -455,7 +628,9 @@ impl Manager {
         if game_running {
             return Err(Error::GameRunning);
         }
-        let ids: Vec<String> = self.state.swaps.iter().map(|r| r.id.clone()).collect();
+        let mut ids: Vec<String> = self.state.swaps.iter().map(|r| r.id.clone()).collect();
+        let mut seen = HashSet::new();
+        ids.retain(|id| seen.insert(id.clone()));
         let mut errors = Vec::new();
         for id in &ids {
             if let Err(e) = self.revert_swap(id, false) {

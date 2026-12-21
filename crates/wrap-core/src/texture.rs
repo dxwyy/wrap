@@ -4,10 +4,10 @@
 //! Large textures keep their biggest mip levels in a shared texture cache
 //! (`Textures*.tfc`) that Wrap never writes. So the new picture is stored
 //! whole inside the package: every mip level inline, and the texture no
-//! longer points to the cache. Only DXT1 textures are handled, which is what
-//! the ball's colour texture uses.
+//! longer points to the cache. DXT1 (the ball) and DXT5 (the boost gauge)
+//! textures are handled.
 
-use crate::thumbs::Image;
+use crate::thumbs::{Format, Image};
 use crate::upk::crypto::KeyRing;
 use crate::upk::edit::EditPackage;
 use crate::upk::file_stem;
@@ -28,6 +28,12 @@ fn put_i32(d: &mut [u8], o: usize, v: i32) {
 }
 
 // ------------------------------------------------------------- pictures --
+
+/// Decodes the base64 picture sent by the page.
+pub fn from_base64(text: &str) -> Result<Vec<u8>> {
+    use base64::Engine;
+    base64::engine::general_purpose::STANDARD.decode(text).map_err(|e| Error::msg(format!("Image illisible : {e}")))
+}
 
 /// Reads a PNG file into RGBA pixels.
 pub fn read_png(bytes: &[u8]) -> Result<Image> {
@@ -97,7 +103,7 @@ fn half(img: &Image) -> Image {
     Image { width: w, height: h, rgba }
 }
 
-// ------------------------------------------------------------------ DXT1 --
+// ------------------------------------------------------------------- DXT --
 
 fn to565(c: [f32; 3]) -> u16 {
     let r = (c[0].clamp(0.0, 255.0) * 31.0 / 255.0).round() as u16;
@@ -146,19 +152,43 @@ fn dxt1_block(px: &[[f32; 3]; 16]) -> [u8; 8] {
     out
 }
 
-/// DXT1 data for a picture; sides below 4 are padded to one block.
-pub fn encode_dxt1(img: &Image) -> Vec<u8> {
+/// The alpha half of a DXT5 block: the two extremes, then for each pixel the
+/// nearest of the eight steps between them.
+fn dxt5_alpha(a: &[u8; 16]) -> [u8; 8] {
+    let (hi, lo) = (*a.iter().max().unwrap(), *a.iter().min().unwrap());
+    let mut out = [0u8; 8];
+    (out[0], out[1]) = (hi, lo);
+    if hi > lo {
+        let mut bits = 0u64;
+        for (i, &v) in a.iter().enumerate() {
+            let step = ((hi - v) as u32 * 14 + (hi - lo) as u32) / (2 * (hi - lo) as u32); // 0 = hi … 7 = lo
+            let index = match step {
+                0 => 0,
+                7 => 1,
+                s => s + 1,
+            };
+            bits |= (index as u64) << (3 * i);
+        }
+        out[2..8].copy_from_slice(&bits.to_le_bytes()[..6]);
+    }
+    out
+}
+
+/// DXT1 or DXT5 data for a picture; sides below 4 are padded to one block.
+fn encode(img: &Image, format: Format) -> Vec<u8> {
     let (bw, bh) = (img.width.div_ceil(4), img.height.div_ceil(4));
-    let mut out = Vec::with_capacity((bw * bh * 8) as usize);
+    let mut out = Vec::with_capacity(format.data_size(img.width, img.height));
     for by in 0..bh {
         for bx in 0..bw {
-            let px: [[f32; 3]; 16] = std::array::from_fn(|i| {
+            let at: [usize; 16] = std::array::from_fn(|i| {
                 let x = (bx * 4 + i as u32 % 4).min(img.width - 1);
                 let y = (by * 4 + i as u32 / 4).min(img.height - 1);
-                let o = ((y * img.width + x) * 4) as usize;
-                [img.rgba[o] as f32, img.rgba[o + 1] as f32, img.rgba[o + 2] as f32]
+                ((y * img.width + x) * 4) as usize
             });
-            out.extend_from_slice(&dxt1_block(&px));
+            if format == Format::Dxt5 {
+                out.extend_from_slice(&dxt5_alpha(&at.map(|o| img.rgba[o + 3])));
+            }
+            out.extend_from_slice(&dxt1_block(&at.map(|o| [img.rgba[o] as f32, img.rgba[o + 1] as f32, img.rgba[o + 2] as f32])));
         }
     }
     out
@@ -223,9 +253,11 @@ pub fn replace_texture(file: &[u8], package: &str, export: &str, img: &Image, ke
     let int = |n: &str| tags.iter().find(|t| t.name == n && t.ty == "IntProperty").and_then(|t| i32_at(&d, t.at));
     let (w0, h0) = (int("SizeX").ok_or_else(unreadable)? as u32, int("SizeY").ok_or_else(unreadable)? as u32);
     let format = tags.iter().find(|t| t.name == "Format").and_then(|t| i32_at(&d, t.at)).and_then(|n| names.get(n as usize));
-    if format.map(String::as_str) != Some("PF_DXT1") {
-        return Err(unreadable());
-    }
+    let format = match format.map(String::as_str) {
+        Some("PF_DXT1") => Format::Dxt1,
+        Some("PF_DXT5") => Format::Dxt5,
+        _ => return Err(unreadable()),
+    };
     // The picture now lives in the package, not in the texture cache.
     for t in &tags {
         match (t.name.as_str(), t.ty.as_str()) {
@@ -262,7 +294,7 @@ pub fn replace_texture(file: &[u8], package: &str, export: &str, img: &Image, ke
         while level.width / 2 >= w.max(1) && level.height / 2 >= h.max(1) && (level.width > 1 || level.height > 1) {
             level = half(&level);
         }
-        let data = encode_dxt1(&resize(&level, w.max(1), h.max(1)));
+        let data = encode(&resize(&level, w.max(1), h.max(1)), format);
         for v in [BULK_INLINE as i32, data.len() as i32, data.len() as i32] {
             out.extend_from_slice(&v.to_le_bytes());
         }
@@ -285,9 +317,36 @@ mod tests {
     #[test]
     fn dxt1_keeps_flat_colours() {
         let img = Image { width: 8, height: 4, rgba: [255, 0, 0, 255].repeat(32) };
-        let back = crate::thumbs::decode(crate::thumbs::Format::Dxt1, 8, 4, &encode_dxt1(&img)).unwrap();
+        let back = crate::thumbs::decode(crate::thumbs::Format::Dxt1, 8, 4, &encode(&img, Format::Dxt1)).unwrap();
         assert_eq!(&back.rgba[0..3], &[255, 0, 0]);
         assert_eq!(back.rgba.len(), 8 * 4 * 4);
+    }
+
+    #[test]
+    fn dxt5_keeps_alpha() {
+        let img = Image { width: 4, height: 4, rgba: (0..16).flat_map(|i| [40, 80, 120, i * 17]).collect() };
+        let back = crate::thumbs::decode(Format::Dxt5, 4, 4, &encode(&img, Format::Dxt5)).unwrap();
+        for (a, b) in img.rgba.chunks(4).zip(back.rgba.chunks(4)) {
+            assert!(a[3].abs_diff(b[3]) <= 19, "{a:?} {b:?}");
+        }
+        assert_eq!((back.rgba[3], back.rgba[63]), (0, 255));
+    }
+
+    #[test]
+    fn logo_stays_inside_the_dial() {
+        let back = Image { width: 256, height: 256, rgba: [0, 0, 0, 100].repeat(256 * 256) };
+        let at = |img: &Image, x: usize, y: usize| <[u8; 4]>::try_from(&img.rgba[(y * 256 + x) * 4..][..4]).unwrap();
+        // A full picture fills the circle and nothing else.
+        let photo = Image { width: 600, height: 300, rgba: [255, 0, 0, 255].repeat(600 * 300) };
+        let full = gauge_background(&back, &photo);
+        assert!(at(&full, 128, 128)[0] > 200 && at(&full, 128, 58)[0] > 200);
+        assert_eq!([at(&full, 128, 50), at(&full, 60, 60)], [[0, 0, 0, 100]; 2]);
+        // A logo with transparency is shown whole, its clear parts too.
+        let mut logo = photo.clone();
+        logo.rgba[..600 * 150 * 4].fill(0);
+        let part = gauge_background(&back, &logo);
+        assert_eq!(at(&part, 128, 110), [0, 0, 0, 100]);
+        assert!(at(&part, 128, 145)[0] > 200);
     }
 
     #[test]
@@ -311,6 +370,66 @@ mod tests {
         }
         assert_eq!((img.width, img.height, img.rgba[0]), (1, 1, 200));
     }
+}
+
+// ----------------------------------------------------------- boost gauge --
+
+/// The gauge's empty middle, inside the dial, in a 256-pixel-wide background.
+const DIAL_RADIUS: f32 = 74.0;
+
+/// Draws `logo` on the gauge's own background, inside the dial. A logo with
+/// transparency is shown whole; a full picture fills the circle. It is let
+/// through a little, so that the boost number stays readable over it.
+pub fn gauge_background(back: &Image, logo: &Image) -> Image {
+    const OPACITY: f32 = 0.85;
+    let radius = DIAL_RADIUS * back.width as f32 / 256.0;
+    let (cx, cy) = (back.width as f32 / 2.0, back.height as f32 / 2.0);
+    // Colours weighted by their alpha, so clear pixels leave no dark edge.
+    let mut logo = logo.clone();
+    let clear = logo.rgba.chunks_exact(4).any(|p| p[3] < 250);
+    for p in logo.rgba.chunks_exact_mut(4) {
+        for c in 0..3 {
+            p[c] = (p[c] as u32 * p[3] as u32 / 255) as u8;
+        }
+    }
+    let (w, h) = (logo.width as f32, logo.height as f32);
+    // Farthest visible pixel from the middle: a round logo reaches the dial.
+    let reach = || {
+        let seen = logo.rgba.chunks_exact(4).enumerate().filter(|(_, p)| p[3] > 8);
+        seen.map(|(i, _)| ((i as u32 % logo.width) as f32 + 0.5 - w / 2.0).hypot((i as u32 / logo.width) as f32 + 0.5 - h / 2.0)).fold(1.0, f32::max)
+    };
+    let scale = radius / if clear { reach() } else { w.min(h) / 2.0 };
+    let (w, h) = ((w * scale).round().max(1.0) as u32, (h * scale).round().max(1.0) as u32);
+    while logo.width / 2 >= w && logo.height / 2 >= h {
+        logo = half(&logo);
+    }
+    let logo = resize(&logo, w, h);
+    let (left, top) = ((cx - w as f32 / 2.0).round() as i32, (cy - h as f32 / 2.0).round() as i32);
+
+    let mut out = back.clone();
+    for y in 0..back.height {
+        for x in 0..back.width {
+            let (lx, ly) = (x as i32 - left, y as i32 - top);
+            let inside = (radius - (x as f32 + 0.5 - cx).hypot(y as f32 + 0.5 - cy) + 0.5).clamp(0.0, 1.0);
+            if inside == 0.0 || lx < 0 || ly < 0 || lx >= w as i32 || ly >= h as i32 {
+                continue;
+            }
+            let s = ((ly as u32 * w + lx as u32) * 4) as usize;
+            let d = ((y * back.width + x) * 4) as usize;
+            let k = OPACITY * inside;
+            let (over, under) = (logo.rgba[s + 3] as f32 / 255.0 * k, back.rgba[d + 3] as f32 / 255.0);
+            let alpha = over + under * (1.0 - over);
+            if alpha == 0.0 {
+                continue;
+            }
+            for c in 0..3 {
+                let v = logo.rgba[s + c] as f32 * k + back.rgba[d + c] as f32 * under * (1.0 - over);
+                out.rgba[d + c] = (v / alpha).round() as u8;
+            }
+            out.rgba[d + 3] = (alpha * 255.0).round() as u8;
+        }
+    }
+    out
 }
 
 // ------------------------------------------------------------ ball skins --

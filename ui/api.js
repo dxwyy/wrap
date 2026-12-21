@@ -17,6 +17,9 @@ const real = {
   chooseGameDir: () => call('choose_game_dir'),
   applySwap: (ownedId, targetId, paint) => call('apply_swap', { ownedId, targetId, paint }),
   applyBallSkin: () => call('apply_ball_skin'),
+  applyGauge: (name, png) => call('apply_gauge', { name, png }),
+  gaugePicture: () => call('gauge_picture'),
+  applyTitle: (owned, custom, color) => call('apply_title', { owned, custom, color }),
   setTheme: (theme) => call('set_theme', { theme }),
   listPaints: () => call('list_paints'),
   revertSwap: (swapId) => call('revert_swap', { swapId }),
@@ -129,6 +132,22 @@ const mockApi = {
     const rec = { ...swapRecord(ball, ball), file: 'GameInfo_Soccar_SF.upk', skin: 'udg' };
     mock.status.swaps.unshift(rec);
     return rec;
+  },
+  async applyGauge(name, png) {
+    ensureGame();
+    await wait(600);
+    const gauge = { ID: -3, Product: 'Jauge de boost', Slot: 'Gauge', Category: 'gauge', Quality: null, AssetPackage: 'GFX_Hud' };
+    mock.status.swaps = mock.status.swaps.filter((s) => s.owned.ID !== -3);
+    mock.status.swaps.unshift({ ...swapRecord(gauge, gauge), file: 'GFX_Hud_SF.upk', skin: name });
+    mock.gauge = `data:image/png;base64,${png}`;
+  },
+  async gaugePicture() { return mock.status.swaps.some((s) => s.owned.ID === -3) ? mock.gauge : null; },
+  async applyTitle(owned, custom, color) {
+    ensureGame();
+    await wait(600);
+    const title = { ID: -2, Product: 'Titre', Slot: 'Title', Category: 'title', Quality: null, AssetPackage: 'Startup' };
+    mock.status.swaps = mock.status.swaps.filter((s) => s.owned.ID !== -2);
+    mock.status.swaps.unshift({ ...swapRecord(title, title), file: 'Startup.upk', paint: { name: 'Custom', rgb: color }, skin: `${owned.trim().toUpperCase()} → ${custom.trim().toUpperCase()}` });
   },
   async revertSwap(id) { ensureGame(); await wait(350); mock.status.swaps = mock.status.swaps.filter((s) => s.id !== id); },
   async restoreAll() { ensureGame(); await wait(700); const n = mock.status.swaps.length; mock.status.swaps = []; mock.status.changedFiles = []; return n; },

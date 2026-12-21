@@ -20,7 +20,7 @@ fi
 # Allowed: Wrap's releases, Tauri's local IPC and asset origins, and the SVG
 # namespace identifier (a name, never fetched).
 urls=$(grep -rnoE "https?://[^\"' )>;]*" ui src-tauri/src crates/wrap-core/src src-tauri/*.json \
-  | grep -vE "https?://(github\.com/dxwyy/wrap/releases/latest(/download/latest\.json)?|ipc\.localhost|asset\.localhost|www\.w3\.org/2000/svg)$" || true)
+  | grep -vE "https?://(github\.com/dxwyy/wrap/releases/latest(/download/latest\.json)?|ipc\.localhost|asset\.localhost|www\.w3\.org/2000/svg|adobe\.com/AS3/2006/builtin)$" || true)
 if [ -n "$urls" ]; then
   echo "Unexpected URLs in shipped code:"; echo "$urls"; fail=1
 fi

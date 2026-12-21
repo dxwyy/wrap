@@ -19,6 +19,8 @@ const CATEGORIES = [
 ];
 const CAT = Object.fromEntries(CATEGORIES.map((c) => [c.id, c]));
 CAT.ball = { id: 'ball', label: 'Ballon' };
+CAT.title = { id: 'title', label: 'Titre' };
+CAT.gauge = { id: 'gauge', label: 'Jauge' };
 
 // Light tints so the rarity label stays readable on the dark tiles.
 const RARITY = {
@@ -419,6 +421,15 @@ function renderComposer() {
 }
 
 // ----------------------------------------------------------------- views --
+// Runs a change of screen as one movement: the browser fades what changed and
+// slides what has a `view-transition-name` from its old place to its new one.
+function glide(update) {
+  if (!document.startViewTransition || prefs.get('calm') || matchMedia('(prefers-reduced-motion: reduce)').matches) return update();
+  const move = document.startViewTransition(update);
+  move.ready.catch(() => {}); // skipped by a newer one: the change itself still happened
+  return move.finished;
+}
+
 function renderView() {
   renderNav();
   renderComposer();
@@ -426,7 +437,7 @@ function renderView() {
   if (v === 'catalog') return renderCatalog();
   if (v === 'swaps') return renderSwaps();
   if (v === 'presets') return renderPresets();
-  if (v === 'ball') return renderBall();
+  if (v === 'custom') return renderCustom();
   if (v === 'settings') return renderSettings();
 }
 
@@ -536,16 +547,17 @@ function renderSwaps() {
       <button class="btn sm danger" data-act="restore-all" ${blocked ? 'disabled' : ''}>${ico('restore')}Tout restaurer</button>
     </div>
     <div class="list">${swaps.map((s, i) => {
-      const changed = changedFiles.includes(s.file);
+      const changed = changedFiles.includes(s.file) || (s.state && s.state !== 'active');
       return `<div class="row-card" data-swap="${s.id}">
         <div class="pill-item">${thumbMini(s.owned)}<div><div class="n">${esc(s.owned.Product)}</div><div class="s">${CAT[s.owned.Category].label}</div></div></div>
         <span class="arrow">${icons.arrow}</span>
-        ${s.skin != null ? `<div class="pill-item"><span class="thumb-mini">${icons.upload_img}</span><div><div class="n">${esc(s.skin)}</div><div class="s">${esc(s.file)}</div></div></div>` : `<div class="pill-item">${thumbMini(s.target)}<div><div class="n">${esc(s.target.Product)}${s.paint ? ` <span class="paint-chip"><span class="rdot" data-bg="${hex(s.paint.rgb)}"></span>${esc(paintLabel(s.paint))}</span>` : ''}</div><div class="s">${esc(s.file)}</div></div></div>`}
+        ${s.skin != null ? `<div class="pill-item"><span class="thumb-mini">${s.owned.ID === -2 ? icons.title : s.owned.ID === -3 ? icons.gauge : icons.upload_img}</span><div><div class="n">${esc(s.skin)}</div><div class="s">${esc(s.file)}</div></div></div>` : `<div class="pill-item">${thumbMini(s.target)}<div><div class="n">${esc(s.target.Product)}${s.paint ? ` <span class="paint-chip"><span class="rdot" data-bg="${hex(s.paint.rgb)}"></span>${esc(paintLabel(s.paint))}</span>` : ''}</div><div class="s">${esc(s.file)}</div></div></div>`}
         <div class="end">
           <span class="status ${changed ? 'changed' : ''}">${changed ? ico('alert') + 'Remplacé par une mise à jour' : relTime(s.appliedAt)}</span>
           <button class="btn sm" data-act="revert" data-id="${s.id}" ${blocked ? 'disabled' : ''}>${ico('undo')}Annuler</button>
         </div></div>`;
     }).join('')}</div>`;
+  view.querySelectorAll('.row-card').forEach((r) => { r.style.viewTransitionName = `swap-${r.dataset.swap}`; });
   paintMinis(view);
   wantThumbs(swaps.flatMap((s) => [s.owned.ID, s.target.ID]).filter((id) => id >= 0));
 }
@@ -554,22 +566,77 @@ function paintMinis(root) {
   applyVars(root);
 }
 
-function renderBall() {
-  setTitle('Ballon', 'Mets ta propre texture sur le ballon standard. Toi seul la vois, comme les autres swaps.');
-  const view = $('#view');
-  const cur = state.status.swaps.find((s) => s.skin != null);
-  const blocked = !state.status.game.valid;
-  view.innerHTML = `<div class="ball-card">
+// Your own ball, boost gauge and title, on one page.
+function renderCustom() {
+  setTitle('Perso', 'Tes images et tes textes dans le jeu. Toi seul les vois.');
+  const active = (id) => state.status.swaps.find((s) => s.owned.ID === id);
+  const [ball, gauge, title] = [active(-1), active(-3), active(-2)];
+  const off = state.status.game.valid ? '' : 'disabled';
+  const undo = (s) => (s ? `<button class="btn" type="button" data-act="revert" data-id="${s.id}">${ico('undo')}Remettre l’original</button>` : '');
+  const [owned, custom] = (title?.skin || '').split(' → ');
+  const field = (id, label, value, hint) => `<label class="field" for="${id}">${label}<input id="${id}" maxlength="40" autocomplete="off" spellcheck="false" value="${esc(value)}" placeholder="${hint}"></label>`;
+  $('#view').innerHTML = `<div class="custom">
+    <section class="ball-card">
       <div class="ball-icon">${icons.ball}</div>
       <div class="ball-body">
-        <div class="n">${cur ? `Texture active : ${esc(cur.skin)}` : 'Ballon d’origine'}</div>
-        <div class="s">Choisis une image PNG faite pour la texture du ballon standard (2048×2048), ou le fichier <code>item.json</code> d’un pack de textures pour BakkesMod. Elle s’applique dans les modes classiques (1v1, 2v2, 3v3).</div>
+        <div class="n">Ballon</div>
+        <div class="s">${ball ? `Texture active : ${esc(ball.skin)}. ` : ''}Une image PNG faite pour le ballon standard (2048×2048), ou le fichier <code>item.json</code> d’un pack de textures pour BakkesMod. Modes classiques : 1v1, 2v2, 3v3.</div>
         <div class="ball-actions">
-          <button class="btn primary" data-act="ball-skin" ${blocked ? 'disabled' : ''}>${icons.upload_img}${cur ? 'Changer de texture' : 'Importer une texture'}</button>
-          ${cur ? `<button class="btn" data-act="revert" data-id="${cur.id}">${ico('undo')}Ballon d’origine</button>` : ''}
+          <button class="btn primary" data-act="ball-skin" ${off}>${icons.upload_img}${ball ? 'Changer' : 'Choisir une texture'}</button>${undo(ball)}
         </div>
       </div>
-    </div>`;
+    </section>
+    <section class="ball-card">
+      <div class="gauge" role="img" aria-label="Aperçu de la jauge">
+        <img id="gauge-img" alt="" hidden>
+        <svg viewBox="0 0 256 256" fill="none"><mask id="gauge-fill"><path d="M128 220a92 92 0 1 1 65-157" stroke="#fff" stroke-width="30" pathLength="1"/></mask>
+          <path class="ticks" d="M128 220a92 92 0 1 1 65-157" mask="url(#gauge-fill)"/><text x="128" y="149">100</text></svg>
+      </div>
+      <div class="ball-body">
+        <div class="n">Jauge de boost</div>
+        <div class="s">${gauge ? `Logo actif : ${esc(gauge.skin)}. ` : ''}Ton logo derrière le chiffre du boost. Un logo sur fond transparent s’affiche en entier, une photo remplit le cercle.</div>
+        <div class="ball-actions">
+          <label class="btn primary file ${off}">${icons.upload_img}${gauge ? 'Changer' : 'Choisir un logo'}<input type="file" id="gauge-file" accept="image/*" ${off}></label>${undo(gauge)}
+        </div>
+      </div>
+    </section>
+    <form class="ball-card title-card" id="title-form">
+      <div class="title-preview" id="title-preview" aria-label="Aperçu"></div>
+      <div class="fields">${field('title-owned', 'Titre équipé dans le jeu', owned, 'Ex. : ROOKIE')}${field('title-custom', 'Texte à afficher', custom, 'Ex. : LE PLUS FORT')}</div>
+      <div class="s">Écris ton titre exactement comme le jeu l’affiche, dans la même langue. Un autre joueur qui porte le même titre aura aussi ton texte sur ton écran.</div>
+      <div class="banner warn">${ico('alert')}<div class="txt"><strong>Titre : fonction expérimentale</strong><span class="sub">Un titre modifie l’interface du jeu, et plus seulement une image. C’est plus risqué, pour ton compte comme pour le démarrage du jeu.</span></div></div>
+      <div class="ball-actions">
+        <button class="btn primary" type="submit" ${off}>${title ? 'Changer le titre' : 'Appliquer le titre'}</button>
+        <label class="btn">Couleur du néon<input type="color" id="title-color" value="${title?.paint ? hex(title.paint.rgb) : '#ff3fd0'}"></label>${undo(title)}
+      </div>
+    </form></div>`;
+  previewTitle();
+  api.gaugePicture().then((src) => {
+    const img = $('#gauge-img');
+    if (img && src) { img.src = src; img.hidden = false; }
+  }).catch(() => {}); // no game folder yet: the gauge is drawn without its background
+}
+
+// Any picture the page can read, as a PNG of at most 512 pixels.
+async function toPng(file) {
+  const img = await createImageBitmap(file).catch(() => { throw new Error('Image illisible. Essaie un fichier PNG, JPG ou WebP.'); });
+  const k = Math.min(1, 512 / Math.max(img.width, img.height));
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.max(1, Math.round(img.width * k));
+  canvas.height = Math.max(1, Math.round(img.height * k));
+  const ctx = canvas.getContext('2d');
+  ctx.imageSmoothingQuality = 'high';
+  ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+  return canvas.toDataURL('image/png').split(',')[1];
+}
+
+// Same shades as `Title::neon` in title.rs.
+function previewTitle() {
+  const color = $('#title-color').value;
+  const text = $('#title-preview');
+  text.textContent = $('#title-custom').value.trim().toUpperCase() || 'LE PLUS FORT';
+  text.style.color = hex([1, 3, 5].map((i) => parseInt(color.slice(i, i + 2), 16)).map((v) => v + Math.floor((255 - v) / 3)));
+  text.style.setProperty('--rc', color);
 }
 
 const ACCENTS = [['blue', 'Bleu', '#0071e3'], ['purple', 'Violet', '#8944ab'], ['pink', 'Rose', '#cf2468'], ['red', 'Rouge', '#d70015'], ['orange', 'Orange', '#b84a00'], ['green', 'Vert', '#1d7f38'], ['grey', 'Graphite', '#636366']];
@@ -645,10 +712,11 @@ async function refreshStatus() {
   renderBanners();
 }
 
-function pickItem(id, paintKey = '') {
+function pickItem(id, paintKey = '', card = null) {
   const it = state.byId.get(id);
   if (!it) return;
-  if (state.active === 'owned' || !state.owned) {
+  const slot = state.active === 'owned' || !state.owned ? 'owned' : 'target';
+  if (slot === 'owned') {
     state.owned = it;
     state.target = state.target && state.target.Category === it.Category ? state.target : null;
     state.active = 'target';
@@ -664,9 +732,15 @@ function pickItem(id, paintKey = '') {
     state.target = it.ID === state.owned.ID ? null : it;
     state.paint = paint;
   }
-  renderView();
-  if (state.owned && (state.target || state.paint)) $('#composer .go')?.focus({ preventScroll: true });
-  else $('#search').focus({ preventScroll: true });
+  // The picture flies from its card to its slot.
+  const fly = (el, name) => { if (el) el.style.viewTransitionName = name; };
+  fly(card?.querySelector('.thumb'), 'picked');
+  Promise.resolve(glide(() => {
+    renderView();
+    if (card) fly($(`.slot.${slot} .thumb-mini`), 'picked');
+    if (state.owned && (state.target || state.paint)) $('#composer .go')?.focus({ preventScroll: true });
+    else $('#search').focus({ preventScroll: true });
+  })).finally(() => fly($(`.slot.${slot} .thumb-mini`), ''));
 }
 
 const actions = {
@@ -703,7 +777,7 @@ const actions = {
       }
       toast('Fichier d’origine restauré.');
     });
-    await refreshStatus(); renderView();
+    await refreshStatus(); glide(renderView);
   },
   async 'restore-all'(btn) {
     const n = state.status.swaps.length;
@@ -759,7 +833,7 @@ document.addEventListener('click', (e) => {
     if (k === 'owned') state.target = null;
     state.paint = null;
     state.active = k;
-    return renderView();
+    return glide(renderView);
   }
   const act = e.target.closest('[data-act]');
   if (act && !act.disabled) return actions[act.dataset.act]?.(act);
@@ -767,17 +841,17 @@ document.addEventListener('click', (e) => {
   if (cat) {
     state.view = 'catalog'; state.category = cat.dataset.cat; state.rarity = null;
     $('#view').scrollTop = 0;
-    return renderView();
+    return glide(renderView);
   }
   const view = e.target.closest('[data-view]');
-  if (view) { state.view = view.dataset.view; $('#view').scrollTop = 0; return renderView(); }
+  if (view) { state.view = view.dataset.view; $('#view').scrollTop = 0; return glide(renderView); }
   if (e.target.closest('#search-wrap')) return;
   const slot = e.target.closest('[data-slot]');
   if (slot) {
     if (slot.dataset.slot === 'target' && !state.owned) return;
     state.active = slot.dataset.slot; state.view = 'catalog';
     if (state.active === 'owned') state.category = state.owned?.Category || state.category;
-    return renderView();
+    return glide(renderView);
   }
   const sw = e.target.closest('button[data-paint]');
   if (sw) {
@@ -786,14 +860,15 @@ document.addEventListener('click', (e) => {
   }
   const pref = e.target.closest('button[data-pref]');
   if (pref) {
-    setPref(pref.dataset.pref, pref.dataset.value);
-    pref.parentElement.querySelectorAll('button').forEach((b) => b.setAttribute('aria-pressed', b === pref));
-    return;
+    return glide(() => {
+      setPref(pref.dataset.pref, pref.dataset.value);
+      pref.parentElement.querySelectorAll('button').forEach((b) => b.setAttribute('aria-pressed', b === pref));
+    });
   }
   const r = e.target.closest('[data-rarity]');
   if (r) { state.rarity = r.dataset.rarity || null; return renderView(); }
   const card = e.target.closest('.card[data-id]');
-  if (card) pickItem(Number(card.dataset.id), card.dataset.paintName);
+  if (card) pickItem(Number(card.dataset.id), card.dataset.paintName, card);
 });
 
 document.addEventListener('change', (e) => {
@@ -801,12 +876,29 @@ document.addEventListener('change', (e) => {
   if (e.target.id === 'rarity-select') { state.rarity = e.target.value || null; renderView(); }
   if (e.target.dataset.pref) setPref(e.target.dataset.pref, e.target.checked);
   if (e.target.id === 'same-car') { setPref('sameCar', e.target.checked); renderView(); }
+  if (e.target.id === 'gauge-file' && e.target.files[0]) {
+    const [file] = e.target.files;
+    const name = file.name.replace(/\.[^.]+$/, '');
+    withLoading(e.target.parentElement, async () => { await api.applyGauge(name, await toPng(file)); toast(`Logo « ${name} » placé dans la jauge.`); })
+      .then(refreshStatus).then(() => glide(renderView));
+  }
   if (e.target.id === 'paint-custom') {
     const v = e.target.value;
     state.paint = { name: 'Custom', rgb: [1, 3, 5].map((i) => parseInt(v.slice(i, i + 2), 16)) };
     renderComposer();
   }
 });
+
+document.addEventListener('submit', async (e) => {
+  if (e.target.id !== 'title-form') return;
+  e.preventDefault();
+  const custom = $('#title-custom').value;
+  const color = [1, 3, 5].map((i) => parseInt($('#title-color').value.slice(i, i + 2), 16));
+  await withLoading($('button[type=submit]', e.target), async () => { await api.applyTitle($('#title-owned').value, custom, color); toast(`Titre « ${custom.trim().toUpperCase()} » appliqué. Lance le jeu pour le voir.`); });
+  await refreshStatus(); glide(renderView);
+});
+
+document.addEventListener('input', (e) => { if (['title-custom', 'title-color'].includes(e.target.id)) previewTitle(); });
 
 let searchTimer;
 $('#search').addEventListener('input', (e) => {

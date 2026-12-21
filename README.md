@@ -14,6 +14,7 @@ Veneer est open source, ne fait **aucune connexion réseau** et sauvegarde chaqu
 ## Ce que fait Veneer
 
 - **Swaps cosmétiques** : roues, boosts, goal explosions, trails, antennes, toppers et décals. Les voitures ne sont pas prises en charge, volontairement.
+- **Peinture** : recolore un item, avec l'une des 13 couleurs standard (Pink, Cobalt, Titanium White…) ou une couleur libre, seul ou en plus d'un swap. Par exemple, un Gold Rush (« Alpha Boost ») rose. Veneer change les couleurs enregistrées dans le paquet de l'item, en gardant leur intensité.
 - **Recherche tolérante aux fautes** sur 7 222 items, avec filtres par catégorie et par rareté. Les décals peuvent être limités à la voiture concernée.
 - **Images des items** lues directement dans ton installation du jeu. Rien n'est téléchargé.
 - **Liste des swaps actifs**, avec annulation un par un ou « Tout restaurer ».
@@ -95,12 +96,15 @@ Les tests :
 cargo test -p veneer-core
 ```
 
+Un test supplémentaire peint un vrai paquet du jeu, s'il en trouve un. Le fichier n'est jamais dans le dépôt : mets `Boost_AlphaReward_SF.upk` (copié depuis ton installation) dans un dossier, puis lance `VENEER_SAMPLE_DIR=<dossier> cargo test -p veneer-core --test paint_real`.
+
 L'interface peut aussi être développée dans un navigateur, sans le jeu ni Windows : sers le dossier du dépôt (par exemple `python3 -m http.server`) et ouvre `ui/index.html`. Des données de démo remplacent alors le backend.
 
 ## Limites connues
 
 - Les swaps ne sont visibles que chez toi.
 - Un décal ne peut remplacer qu'un décal de la même voiture.
+- La peinture change les couleurs enregistrées dans le paquet (matériaux et particules). Si la couleur d'un item est dessinée dans ses textures, elle ne change pas, et Veneer le signale.
 - La lecture des images a été testée sur des fichiers reconstitués selon le format du jeu. Si une image ne peut pas être lue, l'icône de la catégorie s'affiche à la place.
 - Une mise à jour du jeu peut rendre la liste d'items ou les clés obsolètes. Il faut alors une nouvelle version de Veneer.
 

@@ -15,7 +15,8 @@ const real = {
   listItems: () => call('list_items'),
   detectGame: () => call('detect_game'),
   chooseGameDir: () => call('choose_game_dir'),
-  applySwap: (ownedId, targetId) => call('apply_swap', { ownedId, targetId }),
+  applySwap: (ownedId, targetId, paint) => call('apply_swap', { ownedId, targetId, paint }),
+  listPaints: () => call('list_paints'),
   revertSwap: (swapId) => call('revert_swap', { swapId }),
   restoreAll: () => call('restore_all'),
   dismissChanges: () => call('dismiss_changes'),
@@ -34,6 +35,13 @@ const real = {
 // detected), ?nogame=1 (no install found).
 const flags = new URLSearchParams(location.search);
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+const PAINTS = [
+  ['Crimson', [0xd0, 0x24, 0x24]], ['Lime', [0x86, 0xd9, 0x2a]], ['Black', [0x1a, 0x1a, 0x1a]],
+  ['Sky Blue', [0x2d, 0xb4, 0xf0]], ['Cobalt', [0x2f, 0x56, 0xe0]], ['Burnt Sienna', [0x9a, 0x46, 0x1e]],
+  ['Forest Green', [0x2f, 0x8a, 0x3e]], ['Purple', [0x8e, 0x35, 0xd6]], ['Pink', [0xf2, 0x6c, 0xb4]],
+  ['Orange', [0xf5, 0x82, 0x1f]], ['Grey', [0x8a, 0x8a, 0x8a]], ['Titanium White', [0xf4, 0xf4, 0xf4]],
+  ['Saffron', [0xf5, 0xd0, 0x2a]],
+];
 let itemsCache = null;
 let nextId = 1;
 const mock = {
@@ -91,15 +99,18 @@ const mockApi = {
   listItems: items,
   async detectGame() { await wait(400); mock.status.game = { path: 'C:\\Program Files (x86)\\Steam\\steamapps\\common\\rocketleague\\TAGame\\CookedPCConsole', source: 'steam', valid: true }; return mock.status.game; },
   async chooseGameDir() { await wait(300); mock.status.game = { path: 'D:\\Jeux\\rocketleague\\TAGame\\CookedPCConsole', source: 'manual', valid: true }; return mock.status.game; },
-  async applySwap(ownedId, targetId) {
+  async listPaints() { return PAINTS.map(([name, rgb]) => ({ name, rgb })); },
+  async applySwap(ownedId, targetId, paint = null) {
     ensureGame();
     const list = await items();
-    const o = list.find((i) => i.ID === ownedId), t = list.find((i) => i.ID === targetId);
+    const o = list.find((i) => i.ID === ownedId), t = list.find((i) => i.ID === (targetId ?? ownedId));
     if (!o || !t) throw new Error('Item introuvable.');
     if (o.Category !== t.Category) throw new Error('Les deux items doivent être de la même catégorie.');
+    if (t === o && !paint) throw new Error('Choisis un item à voir à la place, ou une peinture.');
     await wait(700);
     mock.status.swaps = mock.status.swaps.filter((s) => s.owned.ID !== ownedId);
     const rec = swapRecord(o, t);
+    rec.paint = paint;
     mock.status.swaps.unshift(rec);
     return rec;
   },
@@ -120,7 +131,7 @@ const mockApi = {
   async applyPreset(id) {
     ensureGame();
     const p = mock.presets.find((x) => x.id === id);
-    for (const s of p.swaps) await mockApi.applySwap(s.ownedId, s.targetId);
+    for (const s of p.swaps) await mockApi.applySwap(s.ownedId, s.targetId, s.paint || null);
     return p.swaps.length;
   },
   async deletePreset(id) { mock.presets = mock.presets.filter((p) => p.id !== id); },

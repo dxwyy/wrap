@@ -229,3 +229,17 @@ fn presets_save_apply_export_import() {
     assert_eq!(back.swaps, p.swaps);
     assert!(m.import_preset(&json.replace("\"targetId\": 2", "\"targetId\": 5")).is_err(), "category mismatch refused");
 }
+
+#[test]
+fn paint_on_an_item_without_colours_writes_nothing() {
+    let g = FakeGame::new();
+    let mut m = manager(&g);
+    let before = snapshot(&g.cooked);
+    let pink = veneer_core::paint::Paint { name: "Pink".into(), rgb: [242, 108, 180] };
+    assert!(m.apply(1, None, Some(pink), false).is_err(), "fake packages hold no colour");
+    assert!(m.apply(1, None, None, false).is_err(), "nothing to do");
+    assert_eq!(snapshot(&g.cooked), before, "game untouched");
+    let left: Vec<_> = fs::read_dir(g.data.join("backups")).unwrap().flatten().filter(|e| e.file_name().to_string_lossy().ends_with(".upk")).collect();
+    assert!(left.is_empty(), "no backup left behind");
+    assert!(m.status(false).swaps.is_empty());
+}

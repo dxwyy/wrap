@@ -6,6 +6,8 @@ pub mod crypto;
 pub mod nametable;
 pub mod package;
 pub mod parser;
+pub mod props;
+pub mod repack;
 pub mod swap;
 
 /// File stem of a package path or name: `Body_Octane_SF.upk` → `Body_Octane_SF`.

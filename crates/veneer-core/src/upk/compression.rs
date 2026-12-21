@@ -2,11 +2,12 @@
 // Adapted from VelocityRL `src-tauri/src/upk/compression.rs`
 // (c) bits / bitsfdb and contributors, GPL-3.0. See third_party/velocityrl.
 //
-// Decompresses one zlib chunk of a package (UE3 chunk layout).
+// Decompresses and compresses one zlib chunk of a package (UE3 chunk layout).
 
-use flate2::read::ZlibDecoder;
-use std::io::{self, Cursor, Read};
+use flate2::{read::ZlibDecoder, write::ZlibEncoder, Compression};
+use std::io::{self, Cursor, Read, Write};
 const PACKAGE_FILE_TAG: u32 = 0x9E2A83C1;
+const BLOCK_SIZE: usize = 0x20000;
 use super::parser::read_i32;
 
 pub fn decompress_chunk(payload: &[u8]) -> io::Result<Vec<u8>> {
@@ -47,6 +48,30 @@ pub fn decompress_chunk(payload: &[u8]) -> io::Result<Vec<u8>> {
         decoder.read_to_end(&mut block_out)?;
         out.extend_from_slice(&block_out);
         c.set_position(end as u64);
+    }
+    Ok(out)
+}
+
+/// Compresses data into one chunk: header, block sizes, then zlib blocks of
+/// 128 KiB each, the layout the game reads.
+pub fn compress_chunk(data: &[u8]) -> io::Result<Vec<u8>> {
+    let mut blocks = Vec::new();
+    for part in data.chunks(BLOCK_SIZE) {
+        let mut enc = ZlibEncoder::new(Vec::new(), Compression::best());
+        enc.write_all(part)?;
+        blocks.push((enc.finish()?, part.len()));
+    }
+    let total: usize = blocks.iter().map(|(b, _)| b.len()).sum();
+    let mut out = Vec::with_capacity(16 + blocks.len() * 8 + total);
+    for v in [PACKAGE_FILE_TAG as i32, BLOCK_SIZE as i32, total as i32, data.len() as i32] {
+        out.extend_from_slice(&v.to_le_bytes());
+    }
+    for (b, n) in &blocks {
+        out.extend_from_slice(&(b.len() as i32).to_le_bytes());
+        out.extend_from_slice(&(*n as i32).to_le_bytes());
+    }
+    for (b, _) in &blocks {
+        out.extend_from_slice(b);
     }
     Ok(out)
 }

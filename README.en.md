@@ -14,6 +14,7 @@ Veneer is open source, makes **no network connection**, and backs up every file 
 ## What Veneer does
 
 - **Cosmetic swaps**: wheels, boosts, goal explosions, trails, antennas, toppers and decals. Car bodies are not supported, on purpose.
+- **Paint**: recolour an item with one of the 13 standard colours (Pink, Cobalt, Titanium White…) or any colour, alone or on top of a swap. For example, a pink Gold Rush ("Alpha Boost"). Veneer changes the colours stored in the item's package and keeps their intensity.
 - **Typo-tolerant search** across 7,222 items, with category and rarity filters. Decals can be limited to their car.
 - **Item pictures** read from your own game install. Nothing is downloaded.
 - **Active swaps list**, undo one by one or "Restore all".
@@ -97,12 +98,15 @@ Tests:
 cargo test -p veneer-core
 ```
 
+One more test paints a real game package when it finds one. The file is never in the repository: put `Boost_AlphaReward_SF.upk` (copied from your install) in a folder, then run `VENEER_SAMPLE_DIR=<folder> cargo test -p veneer-core --test paint_real`.
+
 The interface can also be worked on in a browser, without the game or Windows: serve the repository folder (for example `python3 -m http.server`) and open `ui/index.html`. Demo data then stands in for the backend.
 
 ## Known limits
 
 - Swaps are visible only to you.
 - A decal can only replace a decal for the same car.
+- Paint changes the colours stored in the package (materials and particles). If an item's colour is drawn in its textures, it does not change, and Veneer says so.
 - Picture reading was tested on files rebuilt to the game's format. When a picture can't be read, the category icon is shown instead.
 - A game update can make the item list or keys outdated; a new Veneer version is then needed.
 

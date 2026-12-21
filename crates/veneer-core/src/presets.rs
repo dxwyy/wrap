@@ -15,6 +15,8 @@ const MAX_IMPORT_BYTES: usize = 1024 * 1024;
 pub struct PresetSwap {
     pub owned_id: i64,
     pub target_id: i64,
+    #[serde(default)]
+    pub paint: Option<crate::paint::Paint>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -103,6 +105,8 @@ struct ExportSwap {
     target_id: i64,
     #[serde(default)]
     target: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    paint: Option<crate::paint::Paint>,
 }
 
 pub fn to_export(p: &Preset, name_of: impl Fn(i64) -> Option<String>) -> Result<String> {
@@ -110,7 +114,7 @@ pub fn to_export(p: &Preset, name_of: impl Fn(i64) -> Option<String>) -> Result<
         format: FORMAT.into(),
         version: 1,
         name: p.name.clone(),
-        swaps: p.swaps.iter().map(|s| ExportSwap { owned_id: s.owned_id, owned: name_of(s.owned_id), target_id: s.target_id, target: name_of(s.target_id) }).collect(),
+        swaps: p.swaps.iter().map(|s| ExportSwap { owned_id: s.owned_id, owned: name_of(s.owned_id), target_id: s.target_id, target: name_of(s.target_id), paint: s.paint.clone() }).collect(),
     };
     serde_json::to_string_pretty(&f).map_err(|e| Error::msg(e.to_string()))
 }
@@ -131,7 +135,7 @@ pub fn parse_export(json: &str) -> Result<Imported> {
     if f.swaps.len() > MAX_SWAPS {
         return Err(Error::msg("Trop de swaps dans ce preset."));
     }
-    Ok(Imported { name: clean_name(&f.name)?, swaps: f.swaps.into_iter().map(|s| PresetSwap { owned_id: s.owned_id, target_id: s.target_id }).collect() })
+    Ok(Imported { name: clean_name(&f.name)?, swaps: f.swaps.into_iter().map(|s| PresetSwap { owned_id: s.owned_id, target_id: s.target_id, paint: s.paint }).collect() })
 }
 
 #[cfg(test)]
@@ -140,7 +144,7 @@ mod tests {
 
     #[test]
     fn export_then_import_roundtrip() {
-        let p = Preset { id: "p1".into(), name: "Nuit".into(), created_at: 1, swaps: vec![PresetSwap { owned_id: 23, target_id: 4284 }] };
+        let p = Preset { id: "p1".into(), name: "Nuit".into(), created_at: 1, swaps: vec![PresetSwap { owned_id: 23, target_id: 4284, paint: Some(crate::paint::Paint { name: "Pink".into(), rgb: [242, 108, 180] }) }] };
         let json = to_export(&p, |i| Some(format!("item{i}"))).unwrap();
         let back = parse_export(&json).unwrap();
         assert_eq!(back.name, "Nuit");

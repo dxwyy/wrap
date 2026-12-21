@@ -6,6 +6,7 @@ pub mod backup;
 pub mod detect;
 pub mod guard;
 pub mod manager;
+pub mod paint;
 pub mod presets;
 pub mod testkit;
 pub mod thumbs;

@@ -45,6 +45,8 @@ const state = {
   sameCar: true,
   owned: null,
   target: null,
+  paint: null,
+  paints: [],
   active: 'owned',
   results: [],
   rendered: 0,
@@ -284,14 +286,33 @@ function slotHtml(kind) {
     <span class="clear" role="button" aria-label="Retirer" data-clear="${kind}">${icons.x}</span></button>`;
 }
 
+const hex = (rgb) => '#' + rgb.map((v) => v.toString(16).padStart(2, '0')).join('');
+
+// Paint: recolours what you will see (the owned item, or the item shown
+// instead). Applied with or without a swap.
+function paintRowHtml() {
+  if (!state.owned) return '';
+  const cur = state.paint;
+  const isCustom = cur && !state.paints.some((p) => p.name === cur.name);
+  return `<div class="paint-row">
+    <span class="paint-label">Peinture</span>
+    <button class="swatch none ${!cur ? 'on' : ''}" data-paint="" title="D'origine" aria-label="Couleur d'origine"></button>
+    ${state.paints.map((p, i) => `<button class="swatch ${cur && cur.name === p.name ? 'on' : ''}" data-paint="${i}" data-bg="${hex(p.rgb)}" title="${esc(p.name)}" aria-label="${esc(p.name)}"></button>`).join('')}
+    <label class="swatch custom ${isCustom ? 'on' : ''}" title="Autre couleur" ${isCustom ? `data-bg="${hex(cur.rgb)}"` : ''}>
+      <input type="color" id="paint-custom" value="${isCustom ? hex(cur.rgb) : '#f26cb4'}" aria-label="Autre couleur"></label>
+    <span class="paint-name">${cur ? esc(cur.name === 'Custom' ? hex(cur.rgb) : cur.name) : "Couleur d'origine"}</span>
+  </div>`;
+}
+
 function renderComposer() {
   const el = $('#composer');
-  const ready = !!(state.owned && state.target);
+  const ready = !!(state.owned && (state.target || state.paint));
   const blocked = !state.status.game.valid || state.status.gameRunning;
   el.hidden = state.view !== 'catalog';
   el.classList.toggle('ready', ready);
   el.innerHTML = `${slotHtml('owned')}<span class="link">${ico('arrow')}</span>${slotHtml('target')}
-    <button class="btn primary go" data-act="apply" ${ready && !blocked ? '' : 'disabled'}>${ico('swap')}Appliquer le swap</button>`;
+    <button class="btn primary go" data-act="apply" ${ready && !blocked ? '' : 'disabled'}>${ico('swap')}Appliquer</button>
+    ${paintRowHtml()}`;
   applyVars(el);
 }
 
@@ -403,7 +424,7 @@ function renderSwaps() {
       return `<div class="row-card" data-swap="${s.id}">
         <div class="pill-item">${thumbMini(s.owned)}<div><div class="n">${esc(s.owned.Product)}</div><div class="s">${CAT[s.owned.Category].label}</div></div></div>
         <span class="arrow">${icons.arrow}</span>
-        <div class="pill-item">${thumbMini(s.target)}<div><div class="n">${esc(s.target.Product)}</div><div class="s">${esc(s.file)}</div></div></div>
+        <div class="pill-item">${thumbMini(s.target)}<div><div class="n">${esc(s.target.Product)}${s.paint ? ` <span class="paint-chip"><span class="rdot" data-bg="${hex(s.paint.rgb)}"></span>${esc(s.paint.name === 'Custom' ? hex(s.paint.rgb) : s.paint.name)}</span>` : ''}</div><div class="s">${esc(s.file)}</div></div></div>
         <div class="end">
           <span class="status ${changed ? 'changed' : ''}">${changed ? ico('alert') + 'Remplacé par une mise à jour' : relTime(s.appliedAt)}</span>
           <button class="btn sm" data-act="revert" data-id="${s.id}" ${blocked ? 'disabled' : ''}>${ico('undo')}Annuler</button>
@@ -484,11 +505,13 @@ const actions = {
     await refreshStatus(); renderView();
   },
   async apply(btn) {
-    const { owned, target } = state;
+    const { owned, target, paint } = state;
     await withLoading(btn, async () => {
-      await api.applySwap(owned.ID, target.ID);
-      toast(`${owned.Product} → ${target.Product}. Lance le jeu pour voir le résultat.`);
-      state.owned = state.target = null;
+      await api.applySwap(owned.ID, target ? target.ID : null, paint);
+      const colour = paint ? (paint.name === 'Custom' ? 'couleur perso' : paint.name) : '';
+      const what = target ? `${owned.Product} → ${target.Product}${paint ? ` en ${colour}` : ''}` : `${owned.Product} peint en ${colour}`;
+      toast(`${what}. Lance le jeu pour voir le résultat.`);
+      state.owned = state.target = state.paint = null;
       state.active = 'owned';
     });
     await refreshStatus(); renderView();
@@ -570,6 +593,11 @@ document.addEventListener('click', (e) => {
     if (state.active === 'owned') state.category = state.owned?.Category || state.category;
     return renderView();
   }
+  const sw = e.target.closest('button[data-paint]');
+  if (sw) {
+    state.paint = sw.dataset.paint === '' ? null : state.paints[Number(sw.dataset.paint)];
+    return renderComposer();
+  }
   const r = e.target.closest('[data-rarity]');
   if (r) { state.rarity = r.dataset.rarity || null; return renderView(); }
   const card = e.target.closest('.card[data-id]');
@@ -579,6 +607,11 @@ document.addEventListener('click', (e) => {
 document.addEventListener('change', (e) => {
   if (e.target.id === 'rarity-select') { state.rarity = e.target.value || null; renderView(); }
   if (e.target.id === 'same-car') { state.sameCar = e.target.checked; renderView(); }
+  if (e.target.id === 'paint-custom') {
+    const v = e.target.value;
+    state.paint = { name: 'Custom', rgb: [1, 3, 5].map((i) => parseInt(v.slice(i, i + 2), 16)) };
+    renderComposer();
+  }
 });
 
 let searchTimer;
@@ -590,14 +623,15 @@ $('#search').addEventListener('input', (e) => {
 document.addEventListener('keydown', (e) => {
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); $('#search').focus(); $('#search').select(); }
   if (e.key === 'Escape' && !$('#modal-root').firstChild && (state.owned || state.target)) {
-    state.owned = state.target = null; state.active = 'owned'; renderView();
+    state.owned = state.target = state.paint = null; state.active = 'owned'; renderView();
   }
 });
 
 // ------------------------------------------------------------------ boot --
 async function boot() {
   hydrateIcons();
-  const [items, status, presets] = await Promise.all([api.listItems(), api.getStatus(), api.listPresets()]);
+  const [items, status, presets, paints] = await Promise.all([api.listItems(), api.getStatus(), api.listPresets(), api.listPaints()]);
+  state.paints = paints;
   state.items = items.map((i) => ({ ...i, _key: norm(`${i.Product} ${i.CompatibleBodyName || ''} ${i.AssetPackage}`) }));
   state.items.forEach((i) => state.byId.set(i.ID, i));
   state.counts = { all: state.items.length };

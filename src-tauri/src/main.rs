@@ -9,6 +9,7 @@ use sysinfo::{ProcessesToUpdate, System};
 use tauri::{Manager as _, State};
 use tauri_plugin_dialog::DialogExt;
 use veneer_core::manager::{GameInfo, Manager, Status, SwapRecord};
+use veneer_core::paint::Paint;
 use veneer_core::presets::Preset;
 use veneer_core::upk::crypto::KeyRing;
 use veneer_core::Item;
@@ -67,10 +68,16 @@ async fn choose_game_dir(handle: tauri::AppHandle, app: State<'_, App>) -> Res<O
     Ok(Some(core.status(false).game))
 }
 
+/// Shows `target_id` instead of `owned_id`, paints it, or both.
 #[tauri::command]
-fn apply_swap(app: State<App>, owned_id: i64, target_id: i64) -> Res<SwapRecord> {
+fn apply_swap(app: State<App>, owned_id: i64, target_id: Option<i64>, paint: Option<Paint>) -> Res<SwapRecord> {
     let running = app.game_running();
-    app.core().apply_swap(owned_id, target_id, running).map_err(err)
+    app.core().apply(owned_id, target_id, paint, running).map_err(err)
+}
+
+#[tauri::command]
+fn list_paints() -> Vec<Paint> {
+    veneer_core::paint::PAINTS.iter().map(|(n, rgb)| Paint { name: n.to_string(), rgb: *rgb }).collect()
 }
 
 #[tauri::command]
@@ -204,6 +211,7 @@ fn main() {
             import_preset,
             open_backup_dir,
             get_thumbnails,
+            list_paints,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Veneer");

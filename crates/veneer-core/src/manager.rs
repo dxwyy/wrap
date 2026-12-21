@@ -8,6 +8,7 @@ use crate::guard::GameDir;
 use crate::presets::{Preset, PresetStore, PresetSwap};
 use crate::upk::crypto::KeyRing;
 use crate::upk::swap;
+use crate::paint::Paint;
 use crate::{now_ms, sha256_hex, write_atomic, Error, Item, Result};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -26,7 +27,10 @@ pub struct GameConfig {
 pub struct SwapRecord {
     pub id: String,
     pub owned_id: i64,
+    /// Same as `owned_id` when only the paint changes.
     pub target_id: i64,
+    #[serde(default)]
+    pub paint: Option<Paint>,
     /// Package file changed in CookedPCConsole.
     pub file: String,
     pub applied_at: u64,
@@ -62,6 +66,7 @@ pub struct SwapView {
     pub file: String,
     pub applied_at: u64,
     pub sha256: String,
+    pub paint: Option<Paint>,
     pub state: SwapState,
 }
 
@@ -207,6 +212,7 @@ impl Manager {
                     file: r.file.clone(),
                     applied_at: r.applied_at,
                     sha256: r.sha256_written.clone(),
+                    paint: r.paint.clone(),
                     state: self.file_state(r),
                 })
             })
@@ -227,35 +233,54 @@ impl Manager {
 
     // --------------------------------------------------------------- swaps --
 
-    /// Swaps the look of `owned_id` for `target_id`. `game_running` comes
-    /// from the caller so the rule can be tested without a real game.
+    /// Swaps the look of `owned_id` for `target_id`.
     pub fn apply_swap(&mut self, owned_id: i64, target_id: i64, game_running: bool) -> Result<SwapRecord> {
+        self.apply(owned_id, Some(target_id), None, game_running)
+    }
+
+    /// Changes how `owned_id` looks: shows `target_id` in its place, recolours
+    /// it with `paint`, or both (the target's content gets the paint).
+    /// `game_running` comes from the caller so the rule can be tested
+    /// without a real game.
+    pub fn apply(&mut self, owned_id: i64, target_id: Option<i64>, paint: Option<Paint>, game_running: bool) -> Result<SwapRecord> {
         if game_running {
             return Err(Error::GameRunning);
         }
         let owned = self.item(owned_id)?.clone();
-        let target = self.item(target_id)?.clone();
-        if owned.id == target.id {
-            return Err(Error::msg("Choisis deux items différents."));
-        }
-        if owned.category != target.category {
-            return Err(Error::msg("Les deux items doivent être de la même catégorie."));
+        let target = match target_id {
+            Some(t) if t != owned_id => Some(self.item(t)?.clone()),
+            Some(_) if paint.is_none() => return Err(Error::msg("Choisis deux items différents.")),
+            _ => None,
+        };
+        if target.is_none() && paint.is_none() {
+            return Err(Error::msg("Choisis un item à voir à la place, ou une peinture."));
         }
         if !crate::COSMETIC_CATEGORIES.contains(&owned.category.as_str()) {
             return Err(Error::msg("Veneer ne change que les items cosmétiques, pas les voitures."));
+        }
+        if let Some(t) = &target {
+            if owned.category != t.category {
+                return Err(Error::msg("Les deux items doivent être de la même catégorie."));
+            }
         }
         let game = self.game()?.clone();
         let owned_file = game
             .find_package(&owned.asset_package)
             .ok_or_else(|| Error::msg(format!("Fichier de « {} » introuvable dans le jeu ({}).", owned.product, owned.asset_package)))?;
-        let donor_file = game
-            .find_package(&target.asset_package)
-            .ok_or_else(|| Error::msg(format!("Fichier de « {} » introuvable dans le jeu ({}).", target.product, target.asset_package)))?;
-        if owned_file.eq_ignore_ascii_case(&donor_file) && owned.object_name == target.object_name {
-            return Err(Error::msg("Ces deux items utilisent déjà le même fichier."));
+        let donor_file = match &target {
+            Some(t) => Some(
+                game.find_package(&t.asset_package)
+                    .ok_or_else(|| Error::msg(format!("Fichier de « {} » introuvable dans le jeu ({}).", t.product, t.asset_package)))?,
+            ),
+            None => None,
+        };
+        if let (Some(t), Some(df)) = (&target, &donor_file) {
+            if owned_file.eq_ignore_ascii_case(df) && owned.object_name == t.object_name {
+                return Err(Error::msg("Ces deux items utilisent déjà le même fichier."));
+            }
         }
 
-        // One package, one swap: refuse to stack a second item onto a file
+        // One package, one change: refuse to stack a second item onto a file
         // another swap already changed, or to build on a stale file.
         if let Some(other) = self.state.swaps.iter().find(|r| r.file == owned_file) {
             if other.owned_id != owned_id {
@@ -267,26 +292,51 @@ impl Manager {
             }
         }
 
+        let fresh_backup = self.backups.entry(&owned_file).is_none();
         self.backups.ensure(&game, &owned_file)?;
-        let owned_bytes = self.backups.original(&owned_file)?;
-        // If the donor's own file is swapped, read its original, not the swap.
-        let donor_bytes = match self.backups.entry(&donor_file) {
-            Some(_) => self.backups.original(&donor_file)?,
-            None => game.read_file(&donor_file)?,
+        let built = self.build_output(&game, &owned, target.as_ref(), donor_file.as_deref(), &owned_file, paint.as_ref());
+        let out = match built {
+            Ok(out) => out,
+            Err(e) => {
+                // Nothing was written: drop a backup made only for this try.
+                if fresh_backup {
+                    let _ = self.backups.forget(&owned_file);
+                }
+                return Err(e);
+            }
         };
-        let engine_guid = game.read_file("Engine.upk").ok().and_then(|b| swap::package_guid(&b));
-        let pairs = swap::infer_name_pairs(&owned.asset_ref(), &target.asset_ref());
-        let out = swap::build_swapped_package(&donor_bytes, &donor_file, &owned_bytes, &owned_file, &pairs, &self.keys, engine_guid)?;
-        self.write_swap(&game, owned_id, target_id, owned_file, &out)
+        self.write_swap(&game, owned_id, target.as_ref().map_or(owned_id, |t| t.id), paint, owned_file, &out)
     }
 
-    /// Records the swap first, then writes. A crash in between leaves a
+    fn build_output(&self, game: &GameDir, owned: &Item, target: Option<&Item>, donor_file: Option<&str>, owned_file: &str, paint: Option<&Paint>) -> Result<Vec<u8>> {
+        let owned_bytes = self.backups.original(owned_file)?;
+        let mut out = match (target, donor_file) {
+            (Some(t), Some(df)) => {
+                // If the donor's own file is swapped, read its original.
+                let donor_bytes = match self.backups.entry(df) {
+                    Some(_) => self.backups.original(df)?,
+                    None => game.read_file(df)?,
+                };
+                let engine_guid = game.read_file("Engine.upk").ok().and_then(|b| swap::package_guid(&b));
+                let pairs = swap::infer_name_pairs(&owned.asset_ref(), &t.asset_ref());
+                swap::build_swapped_package(&donor_bytes, df, &owned_bytes, owned_file, &pairs, &self.keys, engine_guid)?
+            }
+            _ => owned_bytes,
+        };
+        if let Some(p) = paint {
+            out = crate::paint::recolor_package(&out, owned_file, &self.keys, p.rgb)?.0;
+        }
+        Ok(out)
+    }
+
+    /// Records the change first, then writes. A crash in between leaves a
     /// record whose file is still original, which status reports as reverted.
-    fn write_swap(&mut self, game: &GameDir, owned_id: i64, target_id: i64, file: String, data: &[u8]) -> Result<SwapRecord> {
+    fn write_swap(&mut self, game: &GameDir, owned_id: i64, target_id: i64, paint: Option<Paint>, file: String, data: &[u8]) -> Result<SwapRecord> {
         let rec = SwapRecord {
             id: format!("{owned_id}-{}", now_ms()),
             owned_id,
             target_id,
+            paint,
             file: file.clone(),
             applied_at: now_ms(),
             sha256_written: sha256_hex(data),
@@ -369,7 +419,7 @@ impl Manager {
     // ------------------------------------------------------------- presets --
 
     pub fn save_preset(&mut self, name: &str) -> Result<Preset> {
-        let swaps = self.state.swaps.iter().map(|r| PresetSwap { owned_id: r.owned_id, target_id: r.target_id }).collect();
+        let swaps = self.state.swaps.iter().map(|r| PresetSwap { owned_id: r.owned_id, target_id: r.target_id, paint: r.paint.clone() }).collect();
         self.presets.add(name, swaps)
     }
 
@@ -382,7 +432,7 @@ impl Manager {
         let mut ok = 0;
         let mut errors = Vec::new();
         for s in &preset.swaps {
-            match self.apply_swap(s.owned_id, s.target_id, false) {
+            match self.apply(s.owned_id, Some(s.target_id), s.paint.clone(), false) {
                 Ok(_) => ok += 1,
                 Err(e) => errors.push(e.to_string()),
             }

@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Fails if the repository tracks something it must never contain:
-#  - a binary file (executables, images, archives, fonts...);
+#  - a binary file (executables, images, archives, fonts...), except PNG
+#    screenshots in docs/screenshots/ used by the README;
 #  - a file extracted from the game (packages, textures, sounds, models);
 #  - minified code.
 # Run from the repository root. Used by CI on every push.
@@ -17,6 +18,10 @@ fi
 # git's own binary detection: "-" in numstat means binary content.
 binary=""
 while IFS= read -r -d '' f; do
+  # Only exception: README screenshots, and only if they really are PNGs.
+  if [[ "$f" == docs/screenshots/*.png ]] && [ "$(head -c 8 "$f" | od -An -tx1 | tr -d ' \n')" = "89504e470d0a1a0a" ]; then
+    continue
+  fi
   if { git diff --no-index --numstat /dev/null "$f" 2>/dev/null || true; } | grep -q "^-"; then
     binary+="$f"$'\n'
   fi

@@ -32,6 +32,8 @@
 *.jpeg
 *.gif
 *.webp
+# Exception: README screenshots (PNG pictures only, checked by tools/check-repo.sh)
+!/docs/screenshots/*.png
 *.ttf
 *.otf
 *.woff

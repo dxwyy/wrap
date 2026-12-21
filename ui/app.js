@@ -295,7 +295,7 @@ function paintRowHtml() {
   const cur = state.paint;
   const isCustom = cur && !state.paints.some((p) => p.name === cur.name);
   return `<div class="paint-row">
-    <span class="paint-label">Peinture</span>
+    <span class="paint-label">Couleur de « ${esc((state.target || state.owned).Product)} »</span>
     <button class="swatch none ${!cur ? 'on' : ''}" data-paint="" title="D'origine" aria-label="Couleur d'origine"></button>
     ${state.paints.map((p, i) => `<button class="swatch ${cur && cur.name === p.name ? 'on' : ''}" data-paint="${i}" data-bg="${hex(p.rgb)}" title="${esc(p.name)}" aria-label="${esc(p.name)}"></button>`).join('')}
     <label class="swatch custom ${isCustom ? 'on' : ''}" title="Autre couleur" ${isCustom ? `data-bg="${hex(cur.rgb)}"` : ''}>

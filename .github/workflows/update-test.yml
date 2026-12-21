@@ -1,0 +1,44 @@
+# Proves automatic updates work on a real Windows: installs an older release,
+# starts it, and waits for it to turn itself into the latest one.
+# Run by hand: Actions > Update test > Run workflow.
+name: Update test
+
+on:
+  workflow_dispatch:
+    inputs:
+      from:
+        description: Older version to install first (for example 0.2.0)
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  update:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - name: Install the old version, start it, wait for the update
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          FROM: ${{ inputs.from }}
+        run: |
+          $latest = (gh release view --repo $env:GITHUB_REPOSITORY --json tagName --jq .tagName).TrimStart('v')
+          gh release download "v$env:FROM" --repo $env:GITHUB_REPOSITORY --pattern '*-setup.exe'
+          Start-Process ".\Wrap_$($env:FROM)_x64-setup.exe" -ArgumentList '/S' -Wait
+          $exe = "$env:LOCALAPPDATA\Wrap\wrap.exe"
+          $version = { (Get-Item $exe).VersionInfo.ProductVersion }
+          "Installed: $(& $version), latest: $latest"
+          if ((& $version) -ne $env:FROM) { throw 'old version not installed' }
+          Start-Process $exe
+          foreach ($i in 1..60) {
+            Start-Sleep 5
+            if ((Test-Path $exe) -and (& $version) -eq $latest) {
+              "Updated to $(& $version) after about $($i * 5) s"
+              Start-Sleep 10
+              if (Get-Process wrap -ErrorAction SilentlyContinue) { 'Wrap restarted by itself' } else { throw 'Wrap did not restart' }
+              exit 0
+            }
+          }
+          throw "still $(& $version) after 5 minutes"

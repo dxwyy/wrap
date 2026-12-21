@@ -322,16 +322,16 @@ function slotHtml(kind) {
   const step = kind === 'owned' ? 'Je possède' : 'À voir à la place';
   const hint = kind === 'owned' ? 'Choisis un item de ton inventaire' : state.owned ? `Choisis un item « ${CAT[state.owned.Category].label} »` : "Choisis d'abord ton item";
   if (!it) {
-    return `<button class="slot ${kind} ${active ? 'active' : ''}" data-slot="${kind}">
+    return `<div class="slot ${kind} ${active ? 'active' : ''}" role="button" tabindex="${active ? -1 : 0}" data-slot="${kind}">
       <span class="thumb-mini blank">${ico(kind === 'owned' ? 'plus' : 'swap')}</span>
-      <span><div class="step">${step}</div><div class="hint">${hint}</div></span></button>`;
+      <div class="slot-body"><div class="step">${step}</div>${active ? '<div class="slot-search"></div>' : `<div class="hint">${hint}</div>`}</div></div>`;
   }
   const r = rarity(it.Quality);
-  return `<button class="slot ${kind} filled ${active ? 'active' : ''}" data-slot="${kind}">
+  return `<div class="slot ${kind} filled ${active ? 'active' : ''}" role="button" tabindex="${active ? -1 : 0}" data-slot="${kind}">
     <span class="thumb-mini ${thumbs.get(it.ID) ? 'has-img' : ''}" data-rc="${r.color}" data-thumb="${it.ID}">${thumbInner(it)}</span>
-    <span><div class="step">${step}</div><div class="name">${esc(it.Product)}${kind === 'target' && state.paint ? ` <span class="paint-chip"><span class="rdot" data-bg="${hex(state.paint.rgb)}"></span>${esc(paintLabel(state.paint))}</span>` : ''}</div>
-    <div class="hint">${it.Category === 'decal' && it.CompatibleBodyName ? `Pour ${esc(it.CompatibleBodyName)}` : CAT[it.Category].label}</div></span>
-    <span class="clear" role="button" aria-label="Retirer" data-clear="${kind}">${icons.x}</span></button>`;
+    <div class="slot-body"><div class="step">${step}</div><div class="name">${esc(it.Product)}${kind === 'target' && state.paint ? ` <span class="paint-chip"><span class="rdot" data-bg="${hex(state.paint.rgb)}"></span>${esc(paintLabel(state.paint))}</span>` : ''}</div>
+    ${active ? '<div class="slot-search"></div>' : `<div class="hint">${it.Category === 'decal' && it.CompatibleBodyName ? 'Pour ' + esc(it.CompatibleBodyName) : CAT[it.Category].label}</div>`}</div>
+    <span class="clear" role="button" aria-label="Retirer" data-clear="${kind}">${icons.x}</span></div>`;
 }
 
 const hex = (rgb) => '#' + rgb.map((v) => v.toString(16).padStart(2, '0')).join('');
@@ -373,8 +373,31 @@ function paintRowHtml() {
   </div>`;
 }
 
+// The search box lives in the slot being filled: first the owned item, then
+// the one to see. It is one element that moves, so it keeps its text; focus
+// and caret are put back because moving an element drops them.
+function placeSearch(el, focused) {
+  const wrap = $('#search-wrap');
+  const input = $('#search');
+  const host = el.hidden ? null : el.querySelector('.slot.active .slot-search');
+  wrap.hidden = !host;
+  if (!host) return;
+  const caret = [input.selectionStart, input.selectionEnd];
+  host.append(wrap);
+  // Slide in only when it changes slot, not on every keystroke.
+  wrap.classList.toggle('moved', wrap.dataset.slot !== state.active);
+  wrap.dataset.slot = state.active;
+  input.placeholder = state.active === 'target' ? 'Rechercher, ex. « draco noir »' : 'Rechercher ton item…';
+  if (focused) {
+    input.focus({ preventScroll: true });
+    try { input.setSelectionRange(...caret); } catch { /* not a text caret */ }
+  }
+}
+
 function renderComposer() {
   const el = $('#composer');
+  const focused = document.activeElement === $('#search');
+  $('.topbar').append($('#search-wrap')); // parked while the slots are rebuilt
   const ready = !!(state.owned && (state.target || state.paint));
   const blocked = !state.status.game.valid;
   el.hidden = state.view !== 'catalog';
@@ -383,12 +406,11 @@ function renderComposer() {
     <button class="btn primary go" data-act="apply" ${ready && !blocked ? '' : 'disabled'}>${ico('swap')}Appliquer</button>
     ${paintRowHtml()}`;
   applyVars(el);
+  placeSearch(el, focused);
 }
 
 // ----------------------------------------------------------------- views --
 function renderView() {
-  // Park the search box outside the view before the view is rebuilt.
-  $('.topbar').append($('#search-wrap'));
   renderNav();
   renderComposer();
   const v = state.view;
@@ -408,7 +430,6 @@ function renderCatalog() {
   setTitle(cat.label, picking
     ? `Choisis ce que tu veux voir à la place de « ${state.owned.Product} ».`
     : 'Choisis un item que tu possèdes, puis celui que tu veux voir à sa place.');
-  $('#search-wrap').hidden = false;
 
   const rarities = [...new Set(state.items.filter((i) => state.category === 'all' || i.Category === state.category).map((i) => i.Quality))]
     .filter(Boolean).sort((a, b) => Object.keys(RARITY).indexOf(a) - Object.keys(RARITY).indexOf(b));
@@ -433,8 +454,6 @@ function renderCatalog() {
     </div>
     <div class="grid" id="grid"></div>
     <div class="sentinel" id="sentinel"></div>`;
-  // The search box sits right above the items (moved, so it keeps focus and text).
-  view.querySelector('.toolbar').prepend($('#search-wrap'));
   if (!state.results.length) {
     $('#grid').outerHTML = `<div class="empty">${ico('search')}<h3>Aucun item ne correspond</h3><div>Essaie un autre mot ou une autre catégorie.</div></div>`;
     return;
@@ -484,7 +503,6 @@ function renderSwaps() {
   setTitle('Swaps actifs', swaps.length
     ? `${plural(swaps.length, 'swap appliqué', 'swaps appliqués')}. Chaque fichier d'origine est sauvegardé avec son empreinte SHA-256.`
     : 'Rien de modifié pour le moment. Le jeu est dans son état d’origine.');
-  $('#search-wrap').hidden = true;
   const blocked = false;
   const view = $('#view');
   if (!swaps.length) {
@@ -519,7 +537,6 @@ function paintMinis(root) {
 
 function renderPresets() {
   setTitle('Presets', 'Sauvegarde un ensemble de swaps, réapplique-le en un clic, partage-le en JSON.');
-  $('#search-wrap').hidden = true;
   const view = $('#view');
   const head = `<div class="section-head">
       <button class="btn sm primary" data-act="save-preset" ${state.status.swaps.length ? '' : 'disabled'}>${ico('plus')}Sauvegarder les swaps actuels</button>
@@ -572,7 +589,8 @@ function pickItem(id, paintKey = '') {
     state.paint = paint;
   }
   renderView();
-  if (state.owned && state.target) $('#composer .go')?.focus({ preventScroll: true });
+  if (state.owned && (state.target || state.paint)) $('#composer .go')?.focus({ preventScroll: true });
+  else $('#search').focus({ preventScroll: true });
 }
 
 const actions = {
@@ -671,6 +689,7 @@ document.addEventListener('click', (e) => {
   }
   const view = e.target.closest('[data-view]');
   if (view) { state.view = view.dataset.view; $('#view').scrollTop = 0; return renderView(); }
+  if (e.target.closest('#search-wrap')) return;
   const slot = e.target.closest('[data-slot]');
   if (slot) {
     if (slot.dataset.slot === 'target' && !state.owned) return;
@@ -707,6 +726,7 @@ $('#search').addEventListener('input', (e) => {
 });
 
 document.addEventListener('keydown', (e) => {
+  if ((e.key === 'Enter' || e.key === ' ') && e.target.matches?.('.slot')) { e.preventDefault(); e.target.click(); }
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); $('#search').focus(); $('#search').select(); }
   if (e.key === 'Escape' && !$('#modal-root').firstChild && (state.owned || state.target)) {
     state.owned = state.target = state.paint = null; state.active = 'owned'; renderView();

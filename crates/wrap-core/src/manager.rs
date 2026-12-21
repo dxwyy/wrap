@@ -7,6 +7,7 @@ use crate::detect::{self, Source};
 use crate::guard::GameDir;
 use crate::presets::{Preset, PresetStore, PresetSwap};
 use crate::upk::crypto::KeyRing;
+use crate::official;
 use crate::upk::swap;
 use crate::paint::Paint;
 use crate::{now_ms, sha256_hex, write_atomic, Error, Item, Result};
@@ -318,7 +319,11 @@ impl Manager {
             Some(p) => self.paint(&bytes, file, item, p),
             None => Ok(bytes),
         };
-        let (Some(t), Some(df)) = (target, donor_file) else { return painted(owned_bytes, owned_file, owned) };
+        // The game paints the item with the owned item's inventory paint
+        // (a Lunation in Orange would turn its Affluenter orange): cut that
+        // link so the game shows exactly what Wrap built.
+        let detach = |bytes: Vec<u8>| official::detach_inventory_paint(&bytes, owned_file, &self.keys);
+        let (Some(t), Some(df)) = (target, donor_file) else { return detach(painted(owned_bytes, owned_file, owned)?) };
         // If the donor's own file is swapped, read its original.
         let donor_bytes = match self.backups.entry(df) {
             Some(_) => self.backups.original(df)?,
@@ -327,7 +332,7 @@ impl Manager {
         let donor_bytes = painted(donor_bytes, df, t)?;
         let engine_guid = game.read_file("Engine.upk").ok().and_then(|b| swap::package_guid(&b));
         let pairs = swap::infer_name_pairs(&owned.asset_ref(), &t.asset_ref());
-        swap::build_swapped_package(&donor_bytes, df, &owned_bytes, owned_file, &pairs, &self.keys, engine_guid)
+        detach(swap::build_swapped_package(&donor_bytes, df, &owned_bytes, owned_file, &pairs, &self.keys, engine_guid)?)
     }
 
     /// The game's own painted look when the item has one, otherwise a plain

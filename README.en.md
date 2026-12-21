@@ -15,9 +15,9 @@ Wrap is open source, updates itself from this repository (its **only network con
 
 ## What Wrap does
 
-- **Cosmetic swaps**: wheels, boosts, goal explosions, trails, antennas, toppers and decals. Cars can be painted, but not replaced by another car.
-- **Painted versions**: each item's official painted version is in the list as an item of its own (the Classic trail in Black, a wheel in Titanium White…). Wrap applies the rules and colours the game sets for that item. Any custom colour works too, and items without a painted version, such as Gold Rush ("Alpha Boost"), are recoloured directly.
-- **Typo-tolerant search** across 7,346 items, with category and rarity filters. Decals can be limited to their car.
+- **Cosmetic swaps**: wheels, boosts, goal explosions, trails, antennas, toppers, decals, banners and avatar borders. Cars can be painted, but not replaced by another car.
+- **Painted versions**: each item's official painted version is in the list as an item of its own (the Classic trail in Black, a wheel in Titanium White…). Wrap applies the rules and colours the game sets for that item. Any custom colour works too, and items without a painted version, such as Gold Rush ("Alpha Boost"), are recoloured directly. The inventory paint of your own item no longer bleeds onto the item shown in its place.
+- **Typo-tolerant search** across 8,259 items, with category and rarity filters. Decals can be limited to their car.
 - **Item pictures** read from your own game install, never downloaded.
 - **Automatic updates**: on start, Wrap installs the latest version published here, after checking its signature.
 - **Active swaps list**, undo one by one or "Restore all".

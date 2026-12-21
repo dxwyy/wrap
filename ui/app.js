@@ -12,6 +12,8 @@ const CATEGORIES = [
   { id: 'antenna', label: 'Antennes' },
   { id: 'topper', label: 'Toppers' },
   { id: 'decal', label: 'Décals' },
+  { id: 'banner', label: 'Bannières' },
+  { id: 'avatar_border', label: 'Bordures' },
 ];
 const CAT = Object.fromEntries(CATEGORIES.map((c) => [c.id, c]));
 

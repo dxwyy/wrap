@@ -549,6 +549,53 @@ fn use_painted_attachments(doc: &mut Doc) -> usize {
     n
 }
 
+/// Stops the game from painting the item with the owned item's inventory
+/// paint: removes the paint settings from every product asset of the package.
+/// Without them the game shows the package as it is, painted by Wrap or not.
+/// Returns the file unchanged when there is nothing to remove.
+pub fn detach_inventory_paint(file: &[u8], package: &str, keys: &KeyRing) -> Result<Vec<u8>> {
+    // Nothing to detach in a package without paint settings, or one this
+    // reader does not fully understand (it was already checked when built).
+    let Ok(pkg) = Package::open(file, package, keys) else { return Ok(file.to_vec()) };
+    if !pkg.exports.iter().any(|e| pkg.class_of(e) == "ProductAttribute_PaintSettings_TA") {
+        return Ok(file.to_vec());
+    }
+    let mut doc = Doc::open(file, package, keys)?;
+    let mut removed = 0;
+    for a in 0..doc.pkg.exports.len() {
+        if !doc.class(a).starts_with("ProductAsset_") {
+            continue;
+        }
+        let Some(p) = doc.find(a, "Attributes") else { continue };
+        let refs = doc.refs(a, &p);
+        let keep: Vec<i32> = refs
+            .iter()
+            .copied()
+            .filter(|&r| {
+                let i = r as usize;
+                !(r > 0 && i <= doc.pkg.exports.len() && doc.class(i - 1) == "ProductAttribute_PaintSettings_TA")
+            })
+            .collect();
+        if keep.len() == refs.len() {
+            continue;
+        }
+        let mut value = (keep.len() as i32).to_le_bytes().to_vec();
+        for r in &keep {
+            value.extend_from_slice(&r.to_le_bytes());
+        }
+        let d = doc.data_mut(a);
+        put_i32(d, p.at - 8, value.len() as i32);
+        d.splice(p.at..p.at + p.size, value);
+        removed += refs.len() - keep.len();
+    }
+    if removed == 0 {
+        return Ok(file.to_vec());
+    }
+    let out = doc.pkg.write().map_err(|e| Error::msg(e.to_string()))?;
+    Package::open(&out, package, keys)?;
+    Ok(out)
+}
+
 /// Paints the item `object` of a package. Returns the new file, or an error
 /// when the item has no painted look Wrap can reach.
 pub fn paint_package(file: &[u8], package: &str, object: &str, keys: &KeyRing, source: Source) -> Result<Vec<u8>> {

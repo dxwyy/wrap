@@ -70,7 +70,7 @@ pub type Result<T> = std::result::Result<T, Error>;
 pub const PAINT_ONLY: &str = "body";
 
 /// The only categories Wrap swaps.
-pub const COSMETIC_CATEGORIES: [&str; 7] = ["wheels", "boost", "goal_explosion", "trail", "antenna", "topper", "decal"];
+pub const COSMETIC_CATEGORIES: [&str; 9] = ["wheels", "boost", "goal_explosion", "trail", "antenna", "topper", "decal", "banner", "avatar_border"];
 
 pub fn sha256_hex(data: &[u8]) -> String {
     Sha256::digest(data).iter().map(|b| format!("{b:02x}")).collect()

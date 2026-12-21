@@ -23,6 +23,8 @@ SLOTS = {
     "Antenna": "antenna",
     "Topper": "topper",
     "Decal": "decal",
+    "Player Banner": "banner",
+    "Avatar Border": "avatar_border",
 }
 
 KEEP = [

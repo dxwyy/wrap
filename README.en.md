@@ -4,7 +4,7 @@
 
 Wrap changes how your Rocket League cosmetic items look, **on your PC only**. You keep the item you own, and the game shows the one you picked in its place. Other players still see your real item, and your inventory does not change.
 
-Wrap is open source, makes **no network connection**, and backs up every file before changing it.
+Wrap is open source, updates itself from this repository (its **only network connection**), and backs up every file before changing it.
 
 > [!WARNING]
 > Not affiliated with Psyonix or Epic Games. Modifying game files breaks the Epic Games terms of service and can get your account sanctioned. Use at your own risk. See [Disclaimer](#disclaimer).
@@ -14,9 +14,10 @@ Wrap is open source, makes **no network connection**, and backs up every file be
 ## What Wrap does
 
 - **Cosmetic swaps**: wheels, boosts, goal explosions, trails, antennas, toppers and decals. Car bodies are not supported, on purpose.
-- **Paint**: recolour an item with one of the 13 standard colours (Pink, Cobalt, Titanium White…) or any colour, alone or on top of a swap. For example, a pink Gold Rush ("Alpha Boost"). Wrap changes the colours stored in the item's package and keeps their intensity.
+- **Painted versions**: each item's official painted version is in the list as an item of its own (the Classic trail in Black, a wheel in Titanium White…). Wrap applies the rules and colours the game sets for that item. Any custom colour works too, and items without a painted version, such as Gold Rush ("Alpha Boost"), are recoloured directly.
 - **Typo-tolerant search** across 7,222 items, with category and rarity filters. Decals can be limited to their car.
-- **Item pictures** read from your own game install. Nothing is downloaded.
+- **Item pictures** read from your own game install, never downloaded.
+- **Automatic updates**: on start, Wrap installs the latest version published here, after checking its signature.
 - **Active swaps list**, undo one by one or "Restore all".
 - **Presets**: save a set of swaps, apply it again in one click, export or import it as JSON.
 - **Automatic detection** of the game (Epic Games and Steam), or pick the folder yourself.
@@ -61,7 +62,7 @@ An update often replaces changed files with new versions. Wrap detects this on s
 ## Why it is safe
 
 - **Open source.** All the code is here, under GPL-3.0. No binary, obfuscated or minified file is committed: CI checks it on every push (`tools/check-repo.sh`).
-- **No network connection.** No auto-update, no analytics, no online pictures. The app ships no HTTP, TLS or WebSocket library, and its page blocks any external load (Content Security Policy). CI fails if a network client, a URL or a network call shows up in the code (`tools/check-no-network.sh`). You can see it yourself in Windows Resource Monitor, Network tab.
+- **One network connection only: updates.** On start, Wrap reads a small file from this repository's releases. If a newer version exists, it downloads the installer from GitHub, checks its signature against the public key built into the app, then installs it. An unsigned version is refused. Nothing about you or the game is sent, and there are no analytics or online pictures. CI fails if any other connection shows up in the code (`tools/check-network.sh`).
 - **Writes only inside the game folder.** One module alone may write to the game. It accepts only a bare `.upk` file name inside `CookedPCConsole` and refuses absolute paths, `..` and symbolic links. Tests check this on Windows and Linux.
 - **Nothing else is touched.** Wrap does not ask for administrator rights. It installs no service, scheduled task or certificate. It does not change the `hosts` file or the system proxy. It reads no login token and no cookie. Outside the game and its own folder, it only reads the Epic and Steam install lists (to find the game) and the presets you choose to import.
 - **Verified backups.** Each original is copied with its SHA-256 before the first change. A tampered backup is refused at restore time.
@@ -73,13 +74,13 @@ An update often replaces changed files with new versions. Wrap detects this on s
 In PowerShell, compare the result with the release's SHA-256 list:
 
 ```powershell
-Get-FileHash .\Wrap_0.1.0_x64-setup.exe -Algorithm SHA256
+Get-FileHash .\Wrap_0.2.0_x64-setup.exe -Algorithm SHA256
 ```
 
 To check the file was built by this repository (needs the [GitHub CLI](https://cli.github.com)):
 
 ```bash
-gh attestation verify Wrap_0.1.0_x64-setup.exe -R dxwyy/wrap
+gh attestation verify Wrap_0.2.0_x64-setup.exe -R dxwyy/wrap
 ```
 
 ## Build it yourself
@@ -106,7 +107,8 @@ The interface can also be worked on in a browser, without the game or Windows: s
 
 - Swaps are visible only to you.
 - A decal can only replace a decal for the same car.
-- Paint changes the colours stored in the package (materials and particles). If an item's colour is drawn in its textures, it does not change, and Wrap says so.
+- Paint follows the game's own data, but some items have settings Wrap does not reproduce exactly yet. If a painted version does not look like the game's, open an issue with the item's name.
+- The portable version tells you about an update but cannot replace itself. Versions 0.1.x have no automatic updates: install 0.2.0 by hand once.
 - Picture reading was tested on files rebuilt to the game's format. When a picture can't be read, the category icon is shown instead.
 - A game update can make the item list or keys outdated; a new Wrap version is then needed.
 
@@ -123,7 +125,7 @@ You use Wrap **at your own risk**. The software comes with no warranty (see the 
 ## Credits
 
 - **[VelocityRL](https://github.com/bitsfdb/VelocityRL)** (formerly RLItemMod), by bits ([@bitsfdb](https://github.com/bitsfdb)) and contributors, GPL-3.0: item list, decryption keys, and package reading and renaming code, adapted in `crates/wrap-core/src/upk/`. Details and licence in [`third_party/velocityrl/`](third_party/velocityrl/). VelocityRL's item list itself comes from [RLUPKTools](https://github.com/CrunchyRL/RLUPKTools).
-- **Dependencies**: [Tauri](https://tauri.app) and `tauri-plugin-dialog` (window and dialogs), [RustCrypto](https://github.com/RustCrypto) `aes` and `sha2`, `base64`, `serde` and `serde_json`, `flate2` (zlib), `png` (pictures), `sysinfo` (detecting the running game), and `tempfile` for tests. The full list and their licences are in `Cargo.lock` and `package-lock.json`.
+- **Dependencies**: [Tauri](https://tauri.app) and `tauri-plugin-dialog` and `tauri-plugin-updater` (window, dialogs, updates), [RustCrypto](https://github.com/RustCrypto) `aes` and `sha2`, `base64`, `serde` and `serde_json`, `flate2` (zlib), `png` (pictures), `sysinfo` (detecting the running game), and `tempfile` for tests. The full list and their licences are in `Cargo.lock` and `package-lock.json`.
 
 ## Licence
 

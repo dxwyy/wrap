@@ -1,6 +1,6 @@
 {
   "identifier": "default",
-  "description": "The main window may only call Wrap's own commands and core window events. No http, shell or fs plugin is installed.",
+  "description": "The main window may only call Wrap's own commands and core window events. No http, shell or fs plugin is installed, and the updater is not exposed to the page.",
   "windows": ["main"],
   "permissions": ["core:default"]
 }

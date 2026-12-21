@@ -10,6 +10,6 @@
 |---|---|
 | `src-tauri/resources/items.json` | Derived from `resources/items.json` by `tools/build_items.py` (8 categories kept, thumbnail URLs removed). VelocityRL's own app also pulls this list from https://github.com/CrunchyRL/RLUPKTools. |
 | `src-tauri/resources/keys.txt`, `keys_map.json` | Copied unchanged from `src-tauri/resources/`. |
-| `src-tauri/src/upk/*` | Package parsing, header decryption and name-table renaming, adapted from `src-tauri/src/upk/` (parser, crypto, nametable, compression, legacy_swapper). Each adapted file says so in its header. |
+| `src-tauri/src/upk/*` | Package parsing, header decryption and name-table renaming, adapted from `src-tauri/src/upk/` (parser, crypto, nametable, compression, package, legacy_swapper). Each adapted file says so in its header. |
 
 Audited commit: `4fac734`.

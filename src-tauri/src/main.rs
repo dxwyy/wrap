@@ -1,7 +1,9 @@
 // Wrap — GPL-3.0-only.
 // Thin Tauri layer: every command locks the Manager, checks whether the game
-// is running, and calls wrap-core. No network code lives here either.
+// is running, and calls wrap-core. The only network access is update.rs.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
+mod update;
 
 use std::path::PathBuf;
 use std::sync::Mutex;
@@ -182,6 +184,7 @@ fn open_backup_dir(app: State<App>) -> Res<()> {
 fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .setup(|app| {
             let data_dir = app.path().app_data_dir()?;
             let items = wrap_core::load_items(wrap_core::BUNDLED_ITEMS)?;
@@ -189,7 +192,9 @@ fn main() {
             let mut core = Manager::open(data_dir, items, keys)?;
             let _ = core.ensure_game();
             let sys = System::new().map_err(|e| format!("process list: {e}"))?;
+            app.manage(update::Notice::default());
             app.manage(App { core: Mutex::new(core), sys: Mutex::new(sys) });
+            update::start(app.handle().clone());
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -210,6 +215,8 @@ fn main() {
             open_backup_dir,
             get_thumbnails,
             list_paints,
+            update::update_status,
+            update::open_release_page,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Wrap");

@@ -18,7 +18,7 @@ Tu recevras une réponse sous 7 jours. Une fois le problème corrigé et la nouv
 
 Tout ce qui contredit ce que Wrap promet :
 
-- une **connexion réseau**, quelle qu'elle soit ;
+- une **connexion réseau** autre que la mise à jour depuis les releases de ce dépôt, ou une mise à jour installée **sans signature valide** ;
 - une **écriture en dehors** du dossier `CookedPCConsole` du jeu (hors du dossier de données de Wrap) ;
 - une **restauration** qui remet un fichier faux, altéré ou plus ancien ;
 - un **preset** importé qui provoque autre chose qu'une liste de swaps ;
@@ -51,7 +51,7 @@ You will get an answer within 7 days. Once fixed and released, the report is mad
 
 Anything that breaks Wrap's promises:
 
-- a **network connection** of any kind;
+- a **network connection** other than updates from this repository's releases, or an update installed **without a valid signature**;
 - a **write outside** the game's `CookedPCConsole` folder (other than Wrap's own data folder);
 - a **restore** that puts back a wrong, tampered or older file;
 - an imported **preset** that does anything other than list swaps;

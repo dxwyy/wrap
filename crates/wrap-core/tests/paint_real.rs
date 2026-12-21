@@ -107,3 +107,63 @@ fn standard_becomes_a_pink_gold_rush_and_restores() {
     m.restore_all(false).unwrap();
     assert_eq!(snapshot(&cooked), before, "byte-for-byte original after restore");
 }
+
+/// Runs one change on a fake game folder made of real packages.
+fn on_real_files(files: &[&str], owned: &str, target: Option<&str>, paint: (&str, [u8; 3]), check: impl Fn(&Package, &KeyRing)) {
+    let Some(dir) = std::env::var_os("WRAP_SAMPLE_DIR").map(std::path::PathBuf::from) else { return };
+    if files.iter().any(|f| !dir.join(f).is_file()) {
+        eprintln!("{files:?} not all in WRAP_SAMPLE_DIR: skipped");
+        return;
+    }
+    let tmp = tempfile::tempdir().unwrap();
+    let cooked = tmp.path().join("rocketleague/TAGame/CookedPCConsole");
+    fs::create_dir_all(&cooked).unwrap();
+    for f in ["TAGame.upk", "Engine.upk"] {
+        fs::write(cooked.join(f), b"x").unwrap();
+    }
+    for f in files {
+        fs::copy(dir.join(f), cooked.join(f)).unwrap();
+    }
+    let before = snapshot(&cooked);
+    let keys = KeyRing::load(wrap_core::BUNDLED_KEYS, wrap_core::BUNDLED_KEYS_MAP);
+    let items = wrap_core::load_items(wrap_core::BUNDLED_ITEMS).unwrap();
+    let id = |pkg: &str| items.iter().find(|i| i.asset_package.eq_ignore_ascii_case(pkg)).unwrap().id;
+    let (o, t) = (id(owned), target.map(id));
+    let mut m = Manager::open(tmp.path().join("data"), items.clone(), keys.clone()).unwrap();
+    m.set_game_path(&cooked).unwrap();
+    let rec = m.apply(o, t, Some(Paint { name: paint.0.into(), rgb: paint.1 }), false).unwrap();
+    let out = fs::read(cooked.join(&rec.file)).unwrap();
+    check(&Package::open(&out, &rec.file, &keys).unwrap(), &keys);
+    m.restore_all(false).unwrap();
+    assert_eq!(snapshot(&cooked), before);
+}
+
+#[test]
+fn default_trail_in_black_uses_the_games_painted_trail() {
+    on_real_files(&["ss_default_SF.upk"], "ss_default", None, ("Black", [26, 26, 26]), |pkg, _| {
+        let actor = pkg.exports.iter().find(|e| pkg.class_of(e) == "FXActor_TA").unwrap();
+        let ps = props::read(pkg, &actor.data).unwrap();
+        let component = |k: usize| {
+            let p = ps.iter().find(|p| p.path == format!("Attachments[{k}].Component")).unwrap();
+            i32::from_le_bytes(actor.data[p.at..p.at + 4].try_into().unwrap())
+        };
+        assert_eq!(component(0), component(1), "the default trail shows the painted one");
+        let d = pkg.exports.iter().find(|e| pkg.class_of(e) == "DistributionVectorParticleParameter").unwrap();
+        let p = props::read(pkg, &d.data).unwrap().into_iter().find(|p| p.path == "Constant").unwrap();
+        assert_eq!(&d.data[p.at..p.at + 12], &[0u8; 12], "the game's black for this trail");
+    });
+}
+
+#[test]
+fn neural_network_shown_as_cobalt_affluenter() {
+    on_real_files(&["Skin_Galacticgate_SF.upk", "Skin_bartees_SF.upk"], "Skin_Galacticgate", Some("Skin_bartees"), ("Cobalt", [47, 86, 224]), |pkg, _| {
+        let asset = pkg.exports.iter().find(|e| pkg.class_of(e) == "ProductAsset_Skin_TA").unwrap();
+        assert!(pkg.name(asset.name).eq_ignore_ascii_case("Skin_Galacticgate"), "answers to the owned name");
+        let p = props::read(pkg, &asset.data).unwrap().into_iter().find(|p| p.path == "Skin").unwrap();
+        let skin = i32::from_le_bytes(asset.data[p.at..p.at + 4].try_into().unwrap());
+        let mic = &pkg.exports[skin as usize - 1];
+        let v = props::read(pkg, &mic.data).unwrap().into_iter().find(|p| p.path == "VectorParameterValues[0].ParameterValue").unwrap();
+        let c = [0, 4, 8].map(|k| f32::from_le_bytes(mic.data[v.at + k..v.at + k + 4].try_into().unwrap()));
+        assert_eq!(c, [0.08, 0.2, 1.0], "official Cobalt on the painted material");
+    });
+}

@@ -46,6 +46,9 @@ fn list(pkg: &Package, d: &[u8], mut p: usize, prefix: &str, out: &mut Vec<Prop>
                 p += 8;
             }
             "BoolProperty" => {
+                d.get(p)?;
+                let path = format!("{prefix}{name}");
+                out.push(Prop { path, name, ty, inner, at: p, size: 1 });
                 p += 1;
                 continue;
             }
@@ -78,6 +81,8 @@ fn list(pkg: &Package, d: &[u8], mut p: usize, prefix: &str, out: &mut Vec<Prop>
                 }
             }
             if ok && q == size {
+                // The array itself first (inner = "structs"), then its fields.
+                out.push(Prop { path: path.clone(), name: name.clone(), ty: ty.clone(), inner: "structs".into(), at: p, size });
                 out.extend(sub.into_iter().map(|mut s| {
                     s.at += p;
                     s
@@ -96,10 +101,15 @@ fn list(pkg: &Package, d: &[u8], mut p: usize, prefix: &str, out: &mut Vec<Prop>
 /// All properties of an export, or None when its data does not start with a
 /// property list. Objects start with a 4-byte net index, sometimes not.
 pub fn read(pkg: &Package, data: &[u8]) -> Option<Vec<Prop>> {
+    bounds(pkg, data).map(|(_, _, props)| props)
+}
+
+/// Same, with the offsets where the list starts and where it ends.
+pub fn bounds(pkg: &Package, data: &[u8]) -> Option<(usize, usize, Vec<Prop>)> {
     for start in [4usize, 0, 8] {
         let mut out = Vec::new();
-        if list(pkg, data, start, "", &mut out, 0).is_some() {
-            return Some(out);
+        if let Some(end) = list(pkg, data, start, "", &mut out, 0) {
+            return Some((start, end, out));
         }
     }
     None

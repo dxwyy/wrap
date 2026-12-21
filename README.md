@@ -4,7 +4,7 @@
 
 Wrap change l'apparence de tes items cosmétiques Rocket League **sur ton PC uniquement**. Tu gardes l'item que tu possèdes, et le jeu affiche à sa place celui que tu as choisi. Les autres joueurs voient toujours ton vrai item, et ton inventaire ne change pas.
 
-Wrap est open source, ne fait **aucune connexion réseau** et sauvegarde chaque fichier avant de le modifier.
+Wrap est open source, se met à jour tout seul depuis ce dépôt (c'est sa **seule connexion réseau**) et sauvegarde chaque fichier avant de le modifier.
 
 > [!WARNING]
 > Projet non affilié à Psyonix ni à Epic Games. Modifier les fichiers du jeu est contraire aux conditions d'utilisation d'Epic Games et peut entraîner une sanction sur ton compte. À utiliser à tes risques et périls. Voir [Avertissement](#avertissement).
@@ -14,9 +14,10 @@ Wrap est open source, ne fait **aucune connexion réseau** et sauvegarde chaque 
 ## Ce que fait Wrap
 
 - **Swaps cosmétiques** : roues, boosts, goal explosions, trails, antennes, toppers et décals. Les voitures ne sont pas prises en charge, volontairement.
-- **Peinture** : recolore un item, avec l'une des 13 couleurs standard (Pink, Cobalt, Titanium White…) ou une couleur libre, seul ou en plus d'un swap. Par exemple, un Alpha Boost rose. Wrap change les couleurs enregistrées dans le paquet de l'item, en gardant leur intensité.
+- **Versions peintes** : la version peinte officielle de chaque item est dans la liste, comme un item à part (la traînée Classic en noir, une jante en Blanc titane…). Wrap applique les règles et les couleurs que le jeu a prévues pour cet item. Une couleur libre est aussi possible, et les items sans version peinte, comme l'Alpha Boost, sont recolorés directement.
 - **Recherche tolérante aux fautes** sur 7 222 items, avec filtres par catégorie et par rareté. Les décals peuvent être limités à la voiture concernée.
-- **Images des items** lues directement dans ton installation du jeu. Rien n'est téléchargé.
+- **Images des items** lues directement dans ton installation du jeu, jamais téléchargées.
+- **Mises à jour automatiques** : au lancement, Wrap installe la dernière version publiée ici, après avoir vérifié sa signature.
 - **Liste des swaps actifs**, avec annulation un par un ou « Tout restaurer ».
 - **Presets** : enregistre un ensemble de swaps, réapplique-le en un clic, exporte-le ou importe-le en JSON.
 - **Détection automatique** du jeu (Epic Games et Steam), ou choix du dossier à la main.
@@ -59,7 +60,7 @@ Une mise à jour remplace souvent les fichiers modifiés par des versions neuves
 ## Pourquoi c'est safe
 
 - **Open source.** Tout le code est ici, sous licence GPL-3.0. Aucun fichier binaire, obfusqué ou minifié n'est versionné : la CI le vérifie à chaque push (`tools/check-repo.sh`).
-- **Aucune connexion réseau.** Pas de mise à jour automatique, pas de statistiques, pas d'images en ligne. L'app n'embarque aucune bibliothèque HTTP, TLS ni WebSocket, et sa page interdit tout chargement externe (Content Security Policy). La CI échoue si un client réseau, une URL ou un appel réseau apparaît dans le code (`tools/check-no-network.sh`). Tu peux le constater toi-même avec le Moniteur de ressources de Windows, onglet Réseau.
+- **Une seule connexion réseau : les mises à jour.** Au lancement, Wrap lit un petit fichier dans les releases de ce dépôt. S'il existe une version plus récente, il télécharge l'installeur depuis GitHub, vérifie sa signature avec la clé publique incluse dans l'app, puis l'installe. Une version non signée est refusée. Rien n'est envoyé sur toi ni sur le jeu, et il n'y a ni statistiques, ni image en ligne. La CI échoue si une autre connexion apparaît dans le code (`tools/check-network.sh`).
 - **Écriture limitée au dossier du jeu.** Un seul module peut écrire dans le jeu. Il n'accepte qu'un nom de fichier `.upk` nu dans `CookedPCConsole` et refuse les chemins absolus, les `..` et les liens symboliques. Des tests le vérifient sur Windows et Linux.
 - **Rien d'autre n'est touché.** Wrap ne demande pas les droits administrateur. Il n'installe ni service, ni tâche planifiée, ni certificat. Il ne modifie ni le fichier `hosts`, ni le proxy système. Il ne lit ni jeton de connexion, ni cookie. En dehors du jeu et de son propre dossier, il ne lit que les listes d'installation d'Epic et de Steam (pour trouver le jeu) et les presets que tu choisis d'importer.
 - **Sauvegardes vérifiées.** Chaque original est copié avec son empreinte SHA-256 avant la première modification. Une sauvegarde altérée est refusée au moment de la restauration.
@@ -71,13 +72,13 @@ Une mise à jour remplace souvent les fichiers modifiés par des versions neuves
 Dans PowerShell, compare le résultat avec la liste SHA-256 de la release :
 
 ```powershell
-Get-FileHash .\Wrap_0.1.0_x64-setup.exe -Algorithm SHA256
+Get-FileHash .\Wrap_0.2.0_x64-setup.exe -Algorithm SHA256
 ```
 
 Pour vérifier que le fichier a été compilé par ce dépôt (nécessite la [CLI GitHub](https://cli.github.com)) :
 
 ```bash
-gh attestation verify Wrap_0.1.0_x64-setup.exe -R dxwyy/wrap
+gh attestation verify Wrap_0.2.0_x64-setup.exe -R dxwyy/wrap
 ```
 
 ## Compiler soi-même
@@ -104,7 +105,8 @@ L'interface peut aussi être développée dans un navigateur, sans le jeu ni Win
 
 - Les swaps ne sont visibles que chez toi.
 - Un décal ne peut remplacer qu'un décal de la même voiture.
-- La peinture change les couleurs enregistrées dans le paquet (matériaux et particules). Si la couleur d'un item est dessinée dans ses textures, elle ne change pas, et Wrap le signale.
+- La peinture reprend les données du jeu, mais certains items ont des réglages que Wrap ne reproduit pas encore exactement. Si une version peinte ne ressemble pas à celle du jeu, ouvre une issue avec le nom de l'item.
+- La version portable prévient qu'une mise à jour existe, mais ne peut pas se remplacer elle-même. Les versions 0.1.x n'ont pas les mises à jour automatiques : il faut installer la 0.2.0 à la main une fois.
 - La lecture des images a été testée sur des fichiers reconstitués selon le format du jeu. Si une image ne peut pas être lue, l'icône de la catégorie s'affiche à la place.
 - Une mise à jour du jeu peut rendre la liste d'items ou les clés obsolètes. Il faut alors une nouvelle version de Wrap.
 
@@ -121,7 +123,7 @@ Tu utilises Wrap **à tes risques et périls**. Le logiciel est fourni sans aucu
 ## Crédits
 
 - **[VelocityRL](https://github.com/bitsfdb/VelocityRL)** (anciennement RLItemMod), par bits ([@bitsfdb](https://github.com/bitsfdb)) et ses contributeurs, sous licence GPL-3.0 : liste des items, clés de déchiffrement, et code de lecture et de renommage des paquets, adapté dans `crates/wrap-core/src/upk/`. Détails et licence dans [`third_party/velocityrl/`](third_party/velocityrl/). La liste d'items de VelocityRL provient elle-même de [RLUPKTools](https://github.com/CrunchyRL/RLUPKTools).
-- **Dépendances** : [Tauri](https://tauri.app) et `tauri-plugin-dialog` (fenêtre et dialogues), [RustCrypto](https://github.com/RustCrypto) `aes` et `sha2`, `base64`, `serde` et `serde_json`, `flate2` (décompression zlib), `png` (images), `sysinfo` (détection du jeu lancé), et `tempfile` pour les tests. La liste complète et leurs licences sont dans `Cargo.lock` et `package-lock.json`.
+- **Dépendances** : [Tauri](https://tauri.app) et `tauri-plugin-dialog` et `tauri-plugin-updater` (fenêtre, dialogues, mises à jour), [RustCrypto](https://github.com/RustCrypto) `aes` et `sha2`, `base64`, `serde` et `serde_json`, `flate2` (décompression zlib), `png` (images), `sysinfo` (détection du jeu lancé), et `tempfile` pour les tests. La liste complète et leurs licences sont dans `Cargo.lock` et `package-lock.json`.
 
 ## Licence
 

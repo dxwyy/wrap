@@ -1,0 +1,546 @@
+// Wrap — GPL-3.0-only.
+//! Paints an item the way the game does.
+//!
+//! Nearly every paintable item ships its painted look in its own package: a
+//! painted material next to the normal one, or a painted particle system.
+//! A `ProductAttribute_PaintSettings_TA` object says which material to use,
+//! which parameter receives the colour, which variant of the paint to take,
+//! and what changes for special cases such as Black. The game follows those
+//! rules when a painted item is shown. This module follows the same rules
+//! once, inside the package, so the unpainted item shows its painted look.
+
+use crate::official_table::{OfficialPaint, OFFICIAL_PAINTS};
+use crate::upk::crypto::KeyRing;
+use crate::upk::edit::EditPackage;
+use crate::upk::file_stem;
+use crate::upk::package::Package;
+use crate::upk::props::{self, Prop};
+use crate::{Error, Result};
+
+type Rgb = [f32; 3];
+
+/// What to paint with: one of the game's paints, or any colour.
+#[derive(Debug, Clone, Copy)]
+pub enum Source {
+    Official(&'static OfficialPaint),
+    Custom([u8; 3]),
+}
+
+const VARIANTS: [&str; 9] =
+    ["Primary", "LightAccent", "DarkAccent", "Emissive", "DeEmissive", "Complementary", "Balanced", "Tertiary", "Additive"];
+
+pub fn by_name(name: &str) -> Option<&'static OfficialPaint> {
+    OFFICIAL_PAINTS.iter().find(|p| p.name.eq_ignore_ascii_case(name))
+}
+
+fn variant_index(name: &str) -> usize {
+    let short = name.strip_prefix("PaintColorVariant_").unwrap_or(name);
+    VARIANTS.iter().position(|v| *v == short).unwrap_or(match short {
+        "Unused3" => 9,
+        "Unused4" => 10,
+        "Unused5" => 11,
+        _ => 0,
+    })
+}
+
+impl Source {
+    fn color(&self, variant: &str) -> Rgb {
+        let i = variant_index(variant);
+        match self {
+            // Slots a paint leaves empty are black, as in the game.
+            Source::Official(p) => p.colors[i],
+            Source::Custom(rgb) => {
+                let c = rgb.map(|v| (v as f32 / 255.0).powf(2.2));
+                match VARIANTS.get(i).copied().unwrap_or("Primary") {
+                    "LightAccent" => c.map(|v| v + (1.0 - v) * 0.3),
+                    "DarkAccent" | "DeEmissive" => c.map(|v| v * 0.55),
+                    "Emissive" => c.map(|v| v * 1.8),
+                    _ => c,
+                }
+            }
+        }
+    }
+
+    fn object(&self) -> &str {
+        match self {
+            Source::Official(p) => p.object,
+            Source::Custom(_) => "",
+        }
+    }
+}
+
+fn i32_at(d: &[u8], o: usize) -> i32 {
+    d.get(o..o + 4).map(|b| i32::from_le_bytes(b.try_into().unwrap())).unwrap_or(0)
+}
+fn f32_at(d: &[u8], o: usize) -> f32 {
+    f32::from_bits(i32_at(d, o) as u32)
+}
+fn put_i32(d: &mut [u8], o: usize, v: i32) {
+    d[o..o + 4].copy_from_slice(&v.to_le_bytes());
+}
+fn put_rgb(d: &mut [u8], o: usize, c: Rgb) {
+    for (k, v) in c.iter().enumerate() {
+        d[o + 4 * k..o + 4 * k + 4].copy_from_slice(&v.to_le_bytes());
+    }
+}
+
+/// Package being edited, with helpers to read and write tagged properties.
+struct Doc {
+    pkg: EditPackage,
+    names: Package,
+}
+
+impl Doc {
+    fn open(file: &[u8], package: &str, keys: &KeyRing) -> Result<Self> {
+        let first = keys.for_package(&file_stem(package));
+        let pkg = first
+            .and_then(|k| EditPackage::open(file, &[k]).ok())
+            .map(Ok)
+            .unwrap_or_else(|| EditPackage::open(file, &keys.all))
+            .map_err(|e| Error::msg(format!("{package}: {e}")))?;
+        let mut d = Doc { names: Package { names: vec![], imports: vec![], exports: vec![] }, pkg };
+        d.sync_names();
+        Ok(d)
+    }
+
+    fn sync_names(&mut self) {
+        self.names.names = self.pkg.names.iter().map(|n| n.text.clone()).collect();
+    }
+
+    fn name(&mut self, text: &str) -> i32 {
+        let before = self.pkg.names.len();
+        let i = self.pkg.name_index(text);
+        if self.pkg.names.len() != before {
+            self.sync_names();
+        }
+        i
+    }
+
+    fn class(&self, i: usize) -> String {
+        self.pkg.object_name(self.pkg.exports[i].class)
+    }
+
+    fn props(&self, i: usize) -> Vec<Prop> {
+        props::read(&self.names, &self.pkg.exports[i].data).unwrap_or_default()
+    }
+
+    fn data(&self, i: usize) -> &[u8] {
+        &self.pkg.exports[i].data
+    }
+
+    fn data_mut(&mut self, i: usize) -> &mut Vec<u8> {
+        &mut self.pkg.exports[i].data
+    }
+
+    fn find(&self, i: usize, path: &str) -> Option<Prop> {
+        self.props(i).into_iter().find(|p| p.path == path)
+    }
+
+    fn get_name(&self, i: usize, path: &str) -> Option<String> {
+        self.find(i, path).map(|p| self.names.name(i32_at(self.data(i), p.at)).to_string())
+    }
+
+    fn get_bool(&self, i: usize, path: &str) -> bool {
+        self.find(i, path).is_some_and(|p| self.data(i)[p.at] != 0)
+    }
+
+    /// References held by an array of objects.
+    fn refs(&self, i: usize, p: &Prop) -> Vec<i32> {
+        let d = self.data(i);
+        let n = i32_at(d, p.at).max(0) as usize;
+        if p.size != 4 + 4 * n {
+            return vec![];
+        }
+        (0..n).map(|k| i32_at(d, p.at + 4 + 4 * k)).collect()
+    }
+
+    fn get_refs(&self, i: usize, path: &str) -> Vec<i32> {
+        self.find(i, path).map(|p| self.refs(i, &p)).unwrap_or_default()
+    }
+
+    /// Index of a material instance exported by this package.
+    fn mic(&self, r: i32) -> Option<usize> {
+        let i = usize::try_from(r).ok()?.checked_sub(1)?;
+        (i < self.pkg.exports.len() && self.class(i).starts_with("MaterialInstance")).then_some(i)
+    }
+
+    fn is_material(&self, r: i32) -> bool {
+        if r > 0 {
+            (r as usize) <= self.pkg.exports.len() && self.class(r as usize - 1).starts_with("Material") && !self.class(r as usize - 1).starts_with("MaterialE")
+        } else if r < 0 {
+            let k = (-r) as usize - 1;
+            self.pkg.imports.get(k).is_some_and(|m| {
+                let c = self.pkg.name(m.class_name);
+                c == "Material" || c.starts_with("MaterialInstance")
+            })
+        } else {
+            false
+        }
+    }
+
+    fn tag(&mut self, out: &mut Vec<u8>, name: &str, ty: &str, size: usize, inner: Option<&str>) {
+        for v in [self.name(name), 0, self.name(ty), 0, size as i32, 0] {
+            out.extend_from_slice(&v.to_le_bytes());
+        }
+        if let Some(s) = inner {
+            for v in [self.name(s), 0] {
+                out.extend_from_slice(&v.to_le_bytes());
+            }
+        }
+    }
+
+    /// One element of VectorParameterValues / ScalarParameterValues.
+    fn param_element(&mut self, param: &str, value: &[f32]) -> Vec<u8> {
+        let mut e = Vec::new();
+        self.tag(&mut e, "ParameterName", "NameProperty", 8, None);
+        for v in [self.name(param), 0] {
+            e.extend_from_slice(&v.to_le_bytes());
+        }
+        if value.len() == 1 {
+            self.tag(&mut e, "ParameterValue", "FloatProperty", 4, None);
+        } else {
+            self.tag(&mut e, "ParameterValue", "StructProperty", 16, Some("LinearColor"));
+        }
+        for v in value {
+            e.extend_from_slice(&v.to_le_bytes());
+        }
+        self.tag(&mut e, "ExpressionGUID", "StructProperty", 16, Some("Guid"));
+        e.extend_from_slice(&[0u8; 16]);
+        for v in [self.name("None"), 0] {
+            e.extend_from_slice(&v.to_le_bytes());
+        }
+        e
+    }
+
+    /// Sets a parameter of a material instance, adding it when missing.
+    fn set_material_param(&mut self, i: usize, param: &str, value: &[f32]) -> bool {
+        let list = if value.len() == 1 { "ScalarParameterValues" } else { "VectorParameterValues" };
+        let props = self.props(i);
+        for p in props.iter().filter(|p| p.path.starts_with(list) && p.name == "ParameterName") {
+            if !self.names.name(i32_at(self.data(i), p.at)).eq_ignore_ascii_case(param) {
+                continue;
+            }
+            let path = p.path.replace(".ParameterName", ".ParameterValue");
+            let Some(v) = props.iter().find(|q| q.path == path) else { continue };
+            if v.size != 4 * value.len() {
+                continue;
+            }
+            for (k, x) in value.iter().enumerate() {
+                put_i32(self.data_mut(i), v.at + 4 * k, x.to_bits() as i32);
+            }
+            return true;
+        }
+        let element = self.param_element(param, value);
+        if let Some(a) = props.iter().find(|p| p.path == list && p.inner == "structs") {
+            let (at, size) = (a.at, a.size);
+            let n = i32_at(self.data(i), at);
+            let grown = (size + element.len()) as i32;
+            let d = self.data_mut(i);
+            put_i32(d, at, n + 1);
+            put_i32(d, at - 8, grown);
+            d.splice(at + size..at + size, element);
+            return true;
+        }
+        if props.iter().any(|p| p.path == list) {
+            return false; // present but not understood: leave it alone
+        }
+        let Some((start, _, _)) = props::bounds(&self.names, self.data(i)) else { return false };
+        let mut new = Vec::new();
+        self.tag(&mut new, list, "ArrayProperty", 4 + element.len(), None);
+        new.extend_from_slice(&1i32.to_le_bytes());
+        new.extend(element);
+        self.data_mut(i).splice(start..start, new);
+        true
+    }
+
+    /// Sets the value a particle parameter falls back to when the game gives
+    /// none, which is always the case for an unpainted item.
+    fn set_particle_param(&mut self, param: &str, value: &[f32]) -> usize {
+        let class = if value.len() == 1 { "DistributionFloatParticleParameter" } else { "DistributionVectorParticleParameter" };
+        let mut n = 0;
+        for i in 0..self.pkg.exports.len() {
+            if self.class(i) != class || !self.get_name(i, "ParameterName").is_some_and(|s| s.eq_ignore_ascii_case(param)) {
+                continue;
+            }
+            match self.find(i, "Constant") {
+                Some(p) if p.size == 4 * value.len() => {
+                    for (k, x) in value.iter().enumerate() {
+                        put_i32(self.data_mut(i), p.at + 4 * k, x.to_bits() as i32);
+                    }
+                }
+                Some(_) => continue,
+                None => {
+                    let Some((start, _, _)) = props::bounds(&self.names, self.data(i)) else { continue };
+                    let mut new = Vec::new();
+                    if value.len() == 1 {
+                        self.tag(&mut new, "Constant", "FloatProperty", 4, None);
+                    } else {
+                        self.tag(&mut new, "Constant", "StructProperty", 12, Some("Vector"));
+                    }
+                    for x in value {
+                        new.extend_from_slice(&x.to_le_bytes());
+                    }
+                    self.data_mut(i).splice(start..start, new);
+                }
+            }
+            n += 1;
+        }
+        n
+    }
+
+    /// Makes meshes use `painted` for material slot `slot`.
+    fn redirect_meshes(&mut self, slot: usize, painted: i32) -> usize {
+        let mut n = 0;
+        for i in 0..self.pkg.exports.len() {
+            let class = self.class(i);
+            if class != "StaticMesh" && !class.starts_with("SkeletalMesh") || class.contains("Component") {
+                continue;
+            }
+            let Some((_, end, _)) = props::bounds(&self.names, self.data(i)) else { continue };
+            let d = self.data(i).to_vec();
+            let mut hits = Vec::new();
+            if class == "StaticMesh" {
+                // Mesh section: material, three flags, first index, triangle
+                // count, min and max vertex, material slot.
+                let mut p = end;
+                while p + 36 <= d.len() {
+                    let v = |k: usize| i32_at(&d, p + 4 * k);
+                    if (1..4).all(|k| matches!(v(k), 0 | 1)) && v(4) >= 0 && v(5) > 0 && v(6) >= 0 && v(7) >= v(6) && (0..32).contains(&v(8)) && self.is_material(v(0)) {
+                        if v(8) as usize == slot {
+                            hits.push(p);
+                        }
+                        p += 36;
+                    } else {
+                        p += 1;
+                    }
+                }
+            } else {
+                // Bounds, then the list of materials.
+                for p in (end..(end + 64).min(d.len().saturating_sub(8))).step_by(4) {
+                    let count = i32_at(&d, p);
+                    if (1..=32).contains(&count) && (0..count as usize).all(|k| self.is_material(i32_at(&d, p + 4 + 4 * k))) {
+                        if slot < count as usize {
+                            hits.push(p + 4 + 4 * slot);
+                        }
+                        break;
+                    }
+                }
+            }
+            for h in hits {
+                put_i32(self.data_mut(i), h, painted);
+                n += 1;
+            }
+        }
+        n
+    }
+}
+
+/// Changes the paint settings list for one paint.
+#[derive(Default)]
+struct Overrides {
+    colors: Vec<(String, Rgb)>,
+    values: Vec<(String, Vec<f32>)>,
+    materials: Option<Vec<i32>>,
+    /// (material name, parameter, value)
+    material_params: Vec<(String, String, Vec<f32>)>,
+}
+
+fn overrides(doc: &Doc, settings: usize, source: &Source) -> Overrides {
+    let mut out = Overrides::default();
+    let props = doc.props(settings);
+    let list = props.iter().find(|p| p.name == "PaintToOverride" && doc.pkg.object_name(i32_at(doc.data(settings), p.at)) == source.object());
+    let Some(sel) = list else { return out };
+    let path = format!("{}.Overrides", sel.path.trim_end_matches(".PaintToOverride"));
+    for r in doc.get_refs(settings, &path) {
+        let Some(i) = usize::try_from(r).ok().and_then(|r| r.checked_sub(1)).filter(|i| *i < doc.pkg.exports.len()) else { continue };
+        let ps = doc.props(i);
+        let d = doc.data(i);
+        let floats = |p: &Prop| (0..p.size / 4).map(|k| f32_at(d, p.at + 4 * k)).collect::<Vec<_>>();
+        let sibling = |p: &Prop, name: &str| {
+            let base = p.path.rsplit_once('.').map(|x| x.0).unwrap_or("");
+            ps.iter().find(|q| q.path == format!("{base}.{name}"))
+        };
+        let class = doc.class(i);
+        match class.as_str() {
+            "ProductOverride_ParticleSystemColorParameter_TA" => {
+                for p in ps.iter().filter(|p| p.name == "PaintParameterName") {
+                    let param = doc.names.name(i32_at(d, p.at)).to_string();
+                    let paint = sibling(p, "Paint").map(|q| i32_at(d, q.at)).unwrap_or(0);
+                    let variant = sibling(p, "PaintType").map(|q| doc.names.name(i32_at(d, q.at)).to_string()).unwrap_or_default();
+                    let color = if paint == 0 {
+                        sibling(p, "CustomColor").map(|q| [0, 4, 8].map(|k| f32_at(d, q.at + k)))
+                    } else {
+                        let object = doc.pkg.object_name(paint);
+                        OFFICIAL_PAINTS.iter().find(|o| o.object == object).map(|o| Source::Official(o).color(&variant))
+                    };
+                    if let Some(c) = color {
+                        out.colors.push((param, c));
+                    }
+                }
+            }
+            "ProductOverride_ParticleSystemFloatParameter_TA" | "ProductOverride_ParticleSystemVectorParameter_TA" => {
+                for p in ps.iter().filter(|p| p.name == "Key") {
+                    if let Some(v) = sibling(p, "Value").filter(|v| v.size == 4 || v.size == 12) {
+                        out.values.push((doc.names.name(i32_at(d, p.at)).to_string(), floats(v)));
+                    }
+                }
+            }
+            "ProductOverride_Materials_TA" => {
+                out.materials = ps.iter().find(|p| p.path == "Materials").map(|p| doc.refs(i, p));
+            }
+            "ProductOverride_MaterialParameter_TA" => {
+                let material = doc.get_name(i, "MaterialName").unwrap_or_default();
+                for p in ps.iter().filter(|p| p.name == "ParameterName" && (p.path.starts_with("Vector") || p.path.starts_with("Scalar"))) {
+                    if let Some(v) = sibling(p, "ParameterValue").filter(|v| v.size == 4 || v.size == 16) {
+                        out.material_params.push((material.clone(), doc.names.name(i32_at(d, p.at)).to_string(), floats(v)));
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    out
+}
+
+/// The product asset to paint and its paint settings.
+fn find_settings(doc: &Doc, object: &str) -> Option<(usize, usize)> {
+    let assets: Vec<usize> = (0..doc.pkg.exports.len()).filter(|&i| doc.class(i).starts_with("ProductAsset_")).collect();
+    let settings = |a: usize| {
+        doc.get_refs(a, "Attributes").into_iter().filter_map(|r| usize::try_from(r).ok()?.checked_sub(1)).find(|&i| i < doc.pkg.exports.len() && doc.class(i) == "ProductAttribute_PaintSettings_TA")
+    };
+    let named = assets.iter().copied().find(|&a| doc.pkg.name(doc.pkg.exports[a].name).eq_ignore_ascii_case(object));
+    if let Some(a) = named {
+        return settings(a).map(|s| (a, s));
+    }
+    assets.into_iter().find_map(|a| settings(a).map(|s| (a, s)))
+}
+
+/// Shows the default attachment as its painted twin: the game swaps them
+/// when its "Painted" event fires.
+fn use_painted_attachments(doc: &mut Doc) -> usize {
+    let mut n = 0;
+    for i in 0..doc.pkg.exports.len() {
+        if !doc.class(i).starts_with("FXActor") {
+            continue;
+        }
+        let ps = doc.props(i);
+        let has_painted = |field: &str| -> Vec<Prop> {
+            ps.iter()
+                .filter(|p| p.name == field && p.path.starts_with("Attachments[") && doc.refs(i, p).iter().any(|r| doc.pkg.object_name(*r) == "Painted"))
+                .filter_map(|p| ps.iter().find(|c| c.path == p.path.replace(&format!(".{field}"), ".Component")).cloned())
+                .collect()
+        };
+        let normal = has_painted("DetachAny");
+        let mut painted = has_painted("AttachAll");
+        if painted.is_empty() {
+            painted = has_painted("AttachAny");
+        }
+        for (k, c) in normal.iter().enumerate() {
+            if let Some(p) = painted.get(k).or(painted.last()) {
+                let v = i32_at(doc.data(i), p.at);
+                put_i32(doc.data_mut(i), c.at, v);
+                n += 1;
+            }
+        }
+    }
+    n
+}
+
+/// Paints the item `object` of a package. Returns the new file, or an error
+/// when the item has no painted look Wrap can reach.
+pub fn paint_package(file: &[u8], package: &str, object: &str, keys: &KeyRing, source: Source) -> Result<Vec<u8>> {
+    let mut doc = Doc::open(file, package, keys)?;
+    let none = || Error::msg("Cet item n'a pas de version peinte dans le jeu.");
+    let (asset, settings) = find_settings(&doc, object).ok_or_else(none)?;
+
+    // Main parameter, then the extra ones this item enables.
+    let main = doc.get_name(settings, "PaintParameterName").unwrap_or_else(|| "CustomColor".into());
+    let variant = doc.get_name(settings, "PaintType").unwrap_or_default();
+    let over = overrides(&doc, settings, &source);
+    let mut params: Vec<(String, Rgb)> = vec![(main, source.color(&variant))];
+    for p in doc.props(settings).iter().filter(|p| p.path.starts_with("PaintAdditionalParameters[") && p.name == "ParameterName") {
+        let base = p.path.trim_end_matches("ParameterName").to_string();
+        if doc.get_bool(settings, &format!("{base}bEnabled")) {
+            let v = doc.get_name(settings, &format!("{base}PaintVariant")).unwrap_or_default();
+            params.push((doc.names.name(i32_at(doc.data(settings), p.at)).to_string(), source.color(&v)));
+        }
+    }
+    for (name, c) in &over.colors {
+        match params.iter_mut().find(|(n, _)| n.eq_ignore_ascii_case(name)) {
+            Some(p) => p.1 = *c,
+            None => params.push((name.clone(), *c)),
+        }
+    }
+
+    // Materials: use the painted one in each slot and give it its colours.
+    let mut changed = 0;
+    let painted = over.materials.clone().unwrap_or_else(|| doc.get_refs(settings, "MaterialGroups.Materials"));
+    let mut targets: Vec<usize> = Vec::new();
+    for (slot, &r) in painted.iter().enumerate() {
+        if r == 0 {
+            continue;
+        }
+        if let Some(p) = doc.find(asset, "Skin") {
+            if slot == 0 {
+                put_i32(doc.data_mut(asset), p.at, r);
+            }
+        } else {
+            doc.redirect_meshes(slot, r);
+        }
+        targets.extend(doc.mic(r));
+    }
+    let particles = doc.get_bool(settings, "bPaintParticles");
+    if targets.is_empty() {
+        // No painted twin: the game sets the parameter on what is there.
+        targets = (0..doc.pkg.exports.len())
+            .filter(|&i| {
+                doc.mic(i as i32 + 1).is_some()
+                    && doc.props(i).iter().any(|p| p.path.starts_with("VectorParameterValues[") && p.name == "ParameterName" && params.iter().any(|(n, _)| doc.names.name(i32_at(doc.data(i), p.at)).eq_ignore_ascii_case(n)))
+            })
+            .collect();
+    }
+    targets.dedup();
+    for &i in &targets {
+        for (k, (name, c)) in params.iter().enumerate() {
+            // Extra parameters only where the material already knows them.
+            let known = k == 0 || doc.props(i).iter().any(|p| p.path.starts_with("VectorParameterValues[") && p.name == "ParameterName" && doc.names.name(i32_at(doc.data(i), p.at)).eq_ignore_ascii_case(name));
+            if known || !particles {
+                changed += doc.set_material_param(i, name, &[c[0], c[1], c[2], 1.0]) as usize;
+            }
+        }
+    }
+    for (material, param, value) in &over.material_params {
+        for i in 0..doc.pkg.exports.len() {
+            if doc.mic(i as i32 + 1).is_some() && doc.pkg.name(doc.pkg.exports[i].name).eq_ignore_ascii_case(material) {
+                changed += doc.set_material_param(i, param, value) as usize;
+            }
+        }
+    }
+
+    // Effects: painted particle systems and their colours.
+    if particles {
+        changed += use_painted_attachments(&mut doc);
+        for (name, c) in &params {
+            changed += doc.set_particle_param(name, c);
+        }
+        for (name, v) in &over.values {
+            changed += doc.set_particle_param(name, v);
+        }
+        // Light the boost casts on the car.
+        let glow = params[0].1;
+        for i in 0..doc.pkg.exports.len() {
+            if doc.class(i).starts_with("FXActor") {
+                if let Some(p) = doc.find(i, "CarBoostGlowColor") {
+                    put_rgb(doc.data_mut(i), p.at, glow);
+                }
+            }
+        }
+    }
+    if changed == 0 {
+        return Err(none());
+    }
+    let out = doc.pkg.write().map_err(|e| Error::msg(e.to_string()))?;
+    // Never hand back a package that does not read back.
+    Package::open(&out, package, keys)?;
+    Ok(out)
+}

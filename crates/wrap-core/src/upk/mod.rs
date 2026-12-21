@@ -3,6 +3,7 @@
 
 pub mod compression;
 pub mod crypto;
+pub mod edit;
 pub mod nametable;
 pub mod package;
 pub mod parser;

@@ -310,23 +310,30 @@ impl Manager {
 
     fn build_output(&self, game: &GameDir, owned: &Item, target: Option<&Item>, donor_file: Option<&str>, owned_file: &str, paint: Option<&Paint>) -> Result<Vec<u8>> {
         let owned_bytes = self.backups.original(owned_file)?;
-        let mut out = match (target, donor_file) {
-            (Some(t), Some(df)) => {
-                // If the donor's own file is swapped, read its original.
-                let donor_bytes = match self.backups.entry(df) {
-                    Some(_) => self.backups.original(df)?,
-                    None => game.read_file(df)?,
-                };
-                let engine_guid = game.read_file("Engine.upk").ok().and_then(|b| swap::package_guid(&b));
-                let pairs = swap::infer_name_pairs(&owned.asset_ref(), &t.asset_ref());
-                swap::build_swapped_package(&donor_bytes, df, &owned_bytes, owned_file, &pairs, &self.keys, engine_guid)?
-            }
-            _ => owned_bytes,
+        // Paint first, while the package still has its own names.
+        let painted = |bytes: Vec<u8>, file: &str, item: &Item| match paint {
+            Some(p) => self.paint(&bytes, file, item, p),
+            None => Ok(bytes),
         };
-        if let Some(p) = paint {
-            out = crate::paint::recolor_package(&out, owned_file, &self.keys, p.rgb)?.0;
-        }
-        Ok(out)
+        let (Some(t), Some(df)) = (target, donor_file) else { return painted(owned_bytes, owned_file, owned) };
+        // If the donor's own file is swapped, read its original.
+        let donor_bytes = match self.backups.entry(df) {
+            Some(_) => self.backups.original(df)?,
+            None => game.read_file(df)?,
+        };
+        let donor_bytes = painted(donor_bytes, df, t)?;
+        let engine_guid = game.read_file("Engine.upk").ok().and_then(|b| swap::package_guid(&b));
+        let pairs = swap::infer_name_pairs(&owned.asset_ref(), &t.asset_ref());
+        swap::build_swapped_package(&donor_bytes, df, &owned_bytes, owned_file, &pairs, &self.keys, engine_guid)
+    }
+
+    /// The game's own painted look when the item has one, otherwise a plain
+    /// recolour of the colours stored in its package.
+    fn paint(&self, bytes: &[u8], file: &str, item: &Item, paint: &Paint) -> Result<Vec<u8>> {
+        let object = item.object_name.as_deref().unwrap_or(&item.asset_package);
+        let source = crate::official::by_name(&paint.name).map_or(crate::official::Source::Custom(paint.rgb), crate::official::Source::Official);
+        crate::official::paint_package(bytes, file, object, &self.keys, source)
+            .or_else(|_| crate::paint::recolor_package(bytes, file, &self.keys, paint.rgb).map(|r| r.0))
     }
 
     /// Records the change first, then writes. A crash in between leaves a

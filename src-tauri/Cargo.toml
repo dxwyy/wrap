@@ -1,6 +1,6 @@
 [package]
 name = "wrap"
-description = "Wrap: local, client-side item swaps. No network access."
+description = "Wrap: local, client-side item swaps. The only network access is the signed update check."
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -12,6 +12,7 @@ tauri-build = { version = "2", features = [] }
 wrap-core = { path = "../crates/wrap-core" }
 tauri = { version = "2", features = ["protocol-asset"] }
 tauri-plugin-dialog = "2"
+tauri-plugin-updater = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sysinfo = { version = "0.40", default-features = false, features = ["system"] }

@@ -42,6 +42,7 @@ const state = {
   category: 'all',
   query: '',
   rarity: null,
+  colour: '', // '' = every version, 'none' = unpainted, else a paint name
   sameCar: true,
   owned: null,
   target: null,
@@ -145,24 +146,59 @@ function fuzzyScore(tokens, key) {
   return score;
 }
 
+// Painted versions are listed as items of their own when choosing what to
+// see: a result is an item, plus a paint for its painted versions.
+const PAINT_FR = {
+  Crimson: 'Rouge', Lime: 'Vert citron', Black: 'Noir', 'Sky Blue': 'Bleu ciel', Cobalt: 'Cobalt', 'Burnt Sienna': 'Terre de Sienne',
+  'Forest Green': 'Vert forêt', Purple: 'Violet', Pink: 'Rose', Orange: 'Orange', Grey: 'Gris', 'Titanium White': 'Blanc titane', Saffron: 'Safran',
+};
+const PAINT_ALIASES = {
+  Crimson: ['crimson', 'rouge', 'red'], Lime: ['lime', 'citron'], Black: ['black', 'noir', 'noire'], 'Sky Blue': ['skyblue', 'ciel'],
+  Cobalt: ['cobalt'], 'Burnt Sienna': ['sienna', 'sienne', 'marron'], 'Forest Green': ['forest', 'foret'], Purple: ['purple', 'violet', 'violette'],
+  Pink: ['pink', 'rose'], Orange: ['orange'], Grey: ['grey', 'gris', 'grise'], 'Titanium White': ['titanium', 'titane', 'blanc', 'blanche', 'white', 'tw'],
+  Saffron: ['saffron', 'safran', 'jaune'],
+};
+const paintName = (p) => PAINT_FR[p.name] || p.name;
+
+function versionsOf(list, wanted) {
+  const out = [];
+  for (const it of list) {
+    if (!wanted && state.colour !== 'none' && state.colour) { /* one colour only */ } else if (!wanted) out.push({ it, paint: null });
+    if (!it.Paintable || state.colour === 'none') continue;
+    for (const p of state.paints) {
+      if (wanted ? wanted.includes(p.name) : !state.colour || state.colour === p.name) out.push({ it, paint: p });
+    }
+  }
+  return out;
+}
+
 function computeResults() {
-  const tokens = norm(state.query).split(/\s+/).filter(Boolean);
+  const picking = state.active === 'target' && state.owned;
+  const all = norm(state.query).split(/\s+/).filter(Boolean);
+  // "draco noir": colour words choose the painted version. When they also
+  // belong to an item's name, the plain search below still finds it.
+  const colours = picking ? Object.keys(PAINT_ALIASES).filter((n) => all.some((t) => PAINT_ALIASES[n].includes(t))) : [];
+  const isColour = (t) => colours.some((n) => PAINT_ALIASES[n].includes(t));
+  const tokens = all;
   let list = state.items;
   if (state.category !== 'all') list = list.filter((i) => i.Category === state.category);
   if (state.rarity) list = list.filter((i) => i.Quality === state.rarity);
   if (state.active === 'target' && state.owned && state.owned.Category === 'decal' && state.sameCar && state.owned.CompatibleBodyId != null) {
     list = list.filter((i) => i.CompatibleBodyId === state.owned.CompatibleBodyId);
   }
-  if (tokens.length) {
+  const search = (words) => {
+    if (!words.length) return list;
     const scored = [];
     for (const it of list) {
-      const s = fuzzyScore(tokens, it._key);
+      const s = fuzzyScore(words, it._key);
       if (s >= 0) scored.push([s, it]);
     }
     scored.sort((a, b) => b[0] - a[0] || a[1].Product.localeCompare(b[1].Product));
-    list = scored.map((x) => x[1]);
-  }
-  state.results = list;
+    return scored.map((x) => x[1]);
+  };
+  if (!picking) state.results = search(tokens).map((it) => ({ it, paint: null }));
+  else if (colours.length) state.results = [...versionsOf(search(tokens.filter((t) => !isColour(t))), colours), ...versionsOf(search(tokens))];
+  else state.results = versionsOf(search(tokens));
   state.rendered = 0;
 }
 
@@ -250,6 +286,17 @@ function setHtml(el, html) {
 function renderBanners() {
   const { game, gameRunning, changedFiles } = state.status;
   const out = [];
+  const up = state.update;
+  const UPDATE_TEXT = {
+    downloading: [`Mise à jour ${up?.version} en cours de téléchargement`, 'Wrap va se fermer quelques secondes puis se rouvrir tout seul. Tes swaps restent en place.'],
+    installing: [`Installation de la version ${up?.version}`, 'Wrap se rouvre dans un instant.'],
+    available: [`La version ${up?.version} est disponible`, 'Tu utilises la version portable, qui ne peut pas se remplacer elle-même. Télécharge la nouvelle version.'],
+    failed: [`La mise à jour ${up?.version} n'a pas pu s'installer`, 'Wrap réessaiera au prochain lancement. Tu peux aussi la télécharger à la main.'],
+  }[up?.state];
+  if (UPDATE_TEXT) {
+    out.push(`<div class="banner info">${ico('download')}<div class="txt"><strong>${esc(UPDATE_TEXT[0])}</strong><span class="sub">${esc(UPDATE_TEXT[1])}</span></div>
+      ${['available', 'failed'].includes(up.state) ? '<button class="btn sm primary" data-act="release-page">Télécharger</button>' : ''}</div>`);
+  }
   if (gameRunning) {
     out.push(`<div class="banner info">${ico('play')}<div class="txt"><strong>Le jeu est lancé</strong>
       <span class="sub">Tu peux quand même modifier tes items. Un changement se voit quand le jeu recharge l'item : en relançant une partie ou en redémarrant le jeu.</span></div></div>`);
@@ -269,7 +316,8 @@ function renderBanners() {
 
 // ------------------------------------------------------------- composer --
 function slotHtml(kind) {
-  const it = state[kind];
+  // Painting the owned item: the target slot shows it in its new colour.
+  const it = state[kind] || (kind === 'target' && state.paint ? state.owned : null);
   const active = state.view === 'catalog' && state.active === kind;
   const step = kind === 'owned' ? 'Je possède' : 'À voir à la place';
   const hint = kind === 'owned' ? 'Choisis un item de ton inventaire' : state.owned ? `Choisis un item « ${CAT[state.owned.Category].label} »` : "Choisis d'abord ton item";
@@ -281,7 +329,7 @@ function slotHtml(kind) {
   const r = rarity(it.Quality);
   return `<button class="slot ${kind} filled ${active ? 'active' : ''}" data-slot="${kind}">
     <span class="thumb-mini ${thumbs.get(it.ID) ? 'has-img' : ''}" data-rc="${r.color}" data-thumb="${it.ID}">${thumbInner(it)}</span>
-    <span><div class="step">${step}</div><div class="name">${esc(it.Product)}</div>
+    <span><div class="step">${step}</div><div class="name">${esc(it.Product)}${kind === 'target' && state.paint ? ` <span class="paint-chip"><span class="rdot" data-bg="${hex(state.paint.rgb)}"></span>${esc(paintLabel(state.paint))}</span>` : ''}</div>
     <div class="hint">${it.Category === 'decal' && it.CompatibleBodyName ? `Pour ${esc(it.CompatibleBodyName)}` : CAT[it.Category].label}</div></span>
     <span class="clear" role="button" aria-label="Retirer" data-clear="${kind}">${icons.x}</span></button>`;
 }
@@ -294,7 +342,7 @@ const hex = (rgb) => '#' + rgb.map((v) => v.toString(16).padStart(2, '0')).join(
 const PAINT_ORDER = ['Titanium White', 'Grey', 'Black', 'Crimson', 'Orange', 'Saffron', 'Lime', 'Forest Green', 'Sky Blue', 'Cobalt', 'Purple', 'Pink', 'Burnt Sienna'];
 const NEUTRALS = 3;
 const isLight = (rgb) => 0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2] > 150;
-const paintLabel = (p) => (p.name === 'Custom' ? hex(p.rgb).toUpperCase() : p.name);
+const paintLabel = (p) => (p.name === 'Custom' ? hex(p.rgb).toUpperCase() : paintName(p));
 
 function paintRowHtml() {
   if (!state.owned) return '';
@@ -305,7 +353,7 @@ function paintRowHtml() {
     .sort((a, b) => PAINT_ORDER.indexOf(a.p.name) - PAINT_ORDER.indexOf(b.p.name));
   const chip = ({ p, i }) => {
     const on = cur && cur.name === p.name;
-    return `<button class="swatch ${on ? 'on' : ''} ${isLight(p.rgb) ? 'light' : ''}" data-paint="${i}" data-rc="${hex(p.rgb)}" title="${esc(p.name)}" aria-label="${esc(p.name)}" aria-pressed="${!!on}">${on ? icons.check : ''}</button>`;
+    return `<button class="swatch ${on ? 'on' : ''} ${isLight(p.rgb) ? 'light' : ''}" data-paint="${i}" data-rc="${hex(p.rgb)}" title="${esc(paintName(p))}" aria-label="${esc(paintName(p))}" aria-pressed="${!!on}">${on ? icons.check : ''}</button>`;
   };
   return `<div class="paint-row">
     <span class="paint-label">Couleur de <strong>${esc((state.target || state.owned).Product)}</strong></span>
@@ -374,6 +422,11 @@ function renderCatalog() {
         <option value="">Toutes les raretés</option>
         ${rarities.map((q) => `<option value="${q}" ${state.rarity === q ? 'selected' : ''}>${rarity(q).label}</option>`).join('')}
       </select>
+      ${picking ? `<select class="select" id="colour-select" aria-label="Couleur">
+        <option value="">Toutes les couleurs</option>
+        <option value="none" ${state.colour === 'none' ? 'selected' : ''}>Sans peinture</option>
+        ${state.paints.map((p) => `<option value="${esc(p.name)}" ${state.colour === p.name ? 'selected' : ''}>${esc(paintName(p))}</option>`).join('')}
+      </select>` : ''}
       ${decalPick ? `<label class="toggle"><input type="checkbox" id="same-car" ${state.sameCar ? 'checked' : ''}>Seulement pour ${esc(state.owned.CompatibleBodyName)}</label>` : ''}
       <span class="spacer"></span>
       <span class="result-count">${plural(state.results.length, 'item', 'items')}</span>
@@ -390,16 +443,17 @@ function renderCatalog() {
   observeSentinel();
 }
 
-function cardHtml(it, i) {
+function cardHtml({ it, paint }) {
   const r = rarity(it.Quality);
-  const sel = state.owned?.ID === it.ID ? 'sel-owned' : state.target?.ID === it.ID ? 'sel-target' : '';
+  const isTarget = state.target ? state.target.ID === it.ID : !!(state.paint && state.owned?.ID === it.ID && paint);
+  const sel = !paint && state.owned?.ID === it.ID ? 'sel-owned' : isTarget && (state.paint?.name || '') === (paint?.name || '') ? 'sel-target' : '';
   const dim = state.active === 'target' && state.owned && it.Category !== state.owned.Category ? 'dim' : '';
   const swapped = state.status.swaps.find((s) => s.owned.ID === it.ID);
   const tag = sel === 'sel-owned' ? '<span class="tag owned">Possédé</span>'
     : sel === 'sel-target' ? '<span class="tag target">À voir</span>'
-    : swapped ? `<span class="tag swapped" title="Remplacé par ${esc(swapped.target.Product)}">Swappé</span>` : '';
-  return `<button class="card ${sel} ${dim}" data-id="${it.ID}" data-rc="${r.color}">
-    ${tag}<div class="thumb ${thumbs.get(it.ID) ? 'has-img' : ''}" data-thumb="${it.ID}">${thumbInner(it)}</div>
+    : swapped && !paint ? `<span class="tag swapped" title="Remplacé par ${esc(swapped.target.Product)}">Swappé</span>` : '';
+  return `<button class="card ${sel} ${dim}" data-id="${it.ID}" data-paint-name="${esc(paint?.name || '')}" data-rc="${r.color}">
+    ${tag}${paint ? `<span class="paint-badge ${isLight(paint.rgb) ? 'light' : ''}" data-bg="${hex(paint.rgb)}">${esc(paintName(paint))}</span>` : ''}<div class="thumb ${thumbs.get(it.ID) ? 'has-img' : ''}" data-thumb="${it.ID}">${thumbInner(it)}</div>
     <div class="name" title="${esc(it.Product)}">${esc(it.Product)}</div>
     <div class="meta"><span class="rdot" data-bg="${r.color}"></span>${r.label}${it.Category === 'decal' && it.CompatibleBodyName ? `<span class="car">${esc(it.CompatibleBodyName)}</span>` : state.category === 'all' ? `<span class="car">${CAT[it.Category].label}</span>` : ''}</div>
   </button>`;
@@ -415,7 +469,7 @@ function appendCards() {
   applyVars(tmp);
   grid.append(...tmp.children);
   state.rendered += next.length;
-  wantThumbs(next.map((it) => it.ID));
+  wantThumbs([...new Set(next.map((x) => x.it.ID))]);
 }
 
 let io;
@@ -449,7 +503,7 @@ function renderSwaps() {
       return `<div class="row-card" data-swap="${s.id}">
         <div class="pill-item">${thumbMini(s.owned)}<div><div class="n">${esc(s.owned.Product)}</div><div class="s">${CAT[s.owned.Category].label}</div></div></div>
         <span class="arrow">${icons.arrow}</span>
-        <div class="pill-item">${thumbMini(s.target)}<div><div class="n">${esc(s.target.Product)}${s.paint ? ` <span class="paint-chip"><span class="rdot" data-bg="${hex(s.paint.rgb)}"></span>${esc(s.paint.name === 'Custom' ? hex(s.paint.rgb) : s.paint.name)}</span>` : ''}</div><div class="s">${esc(s.file)}</div></div></div>
+        <div class="pill-item">${thumbMini(s.target)}<div><div class="n">${esc(s.target.Product)}${s.paint ? ` <span class="paint-chip"><span class="rdot" data-bg="${hex(s.paint.rgb)}"></span>${esc(paintLabel(s.paint))}</span>` : ''}</div><div class="s">${esc(s.file)}</div></div></div>
         <div class="end">
           <span class="status ${changed ? 'changed' : ''}">${changed ? ico('alert') + 'Remplacé par une mise à jour' : relTime(s.appliedAt)}</span>
           <button class="btn sm" data-act="revert" data-id="${s.id}" ${blocked ? 'disabled' : ''}>${ico('undo')}Annuler</button>
@@ -492,13 +546,13 @@ function renderPresets() {
 
 // --------------------------------------------------------------- actions --
 async function refreshStatus() {
-  state.status = await api.getStatus();
+  [state.status, state.update] = await Promise.all([api.getStatus(), api.updateStatus()]);
   setSwapCount(state.status.swaps.length);
   renderGameCard();
   renderBanners();
 }
 
-function pickItem(id) {
+function pickItem(id, paintKey = '') {
   const it = state.byId.get(id);
   if (!it) return;
   if (state.active === 'owned' || !state.owned) {
@@ -509,9 +563,13 @@ function pickItem(id) {
     state.query = '';
     $('#search').value = '';
     state.rarity = null;
+    state.colour = '';
   } else {
-    if (it.ID === state.owned.ID) return toast("C'est déjà l'item que tu possèdes.", 'err');
-    state.target = it;
+    const paint = state.paints.find((p) => p.name === paintKey) || null;
+    if (it.ID === state.owned.ID && !paint) return toast("C'est déjà l'item que tu possèdes. Choisis une de ses versions peintes, ou un autre item.", 'err');
+    // A painted version of the owned item itself is a paint, not a swap.
+    state.target = it.ID === state.owned.ID ? null : it;
+    state.paint = paint;
   }
   renderView();
   if (state.owned && state.target) $('#composer .go')?.focus({ preventScroll: true });
@@ -533,7 +591,7 @@ const actions = {
     const { owned, target, paint } = state;
     await withLoading(btn, async () => {
       await api.applySwap(owned.ID, target ? target.ID : null, paint);
-      const colour = paint ? (paint.name === 'Custom' ? 'couleur perso' : paint.name) : '';
+      const colour = paint ? (paint.name === 'Custom' ? 'couleur perso' : paintName(paint)) : '';
       const what = target ? `${owned.Product} → ${target.Product}${paint ? ` en ${colour}` : ''}` : `${owned.Product} peint en ${colour}`;
       toast(`${what}. Lance le jeu pour voir le résultat.`);
       state.owned = state.target = state.paint = null;
@@ -558,6 +616,7 @@ const actions = {
     await withLoading(btn, async () => { const c = await api.restoreAll(); toast(`${plural(c, 'fichier restauré', 'fichiers restaurés')}.`); });
     await refreshStatus(); renderView();
   },
+  async 'release-page'() { await api.openReleasePage(); },
   async dismiss(btn) {
     await withLoading(btn, async () => { const n = await api.dismissChanges(); toast(`${plural(n, 'swap oublié', 'swaps oubliés')}. Aucun fichier du jeu n'a été touché.`); });
     await refreshStatus(); renderView();
@@ -597,7 +656,8 @@ document.addEventListener('click', (e) => {
     e.stopPropagation();
     const k = clear.dataset.clear;
     state[k] = null;
-    if (k === 'owned') { state.target = null; }
+    if (k === 'owned') state.target = null;
+    state.paint = null;
     state.active = k;
     return renderView();
   }
@@ -626,10 +686,11 @@ document.addEventListener('click', (e) => {
   const r = e.target.closest('[data-rarity]');
   if (r) { state.rarity = r.dataset.rarity || null; return renderView(); }
   const card = e.target.closest('.card[data-id]');
-  if (card) pickItem(Number(card.dataset.id));
+  if (card) pickItem(Number(card.dataset.id), card.dataset.paintName);
 });
 
 document.addEventListener('change', (e) => {
+  if (e.target.id === 'colour-select') { state.colour = e.target.value; renderView(); }
   if (e.target.id === 'rarity-select') { state.rarity = e.target.value || null; renderView(); }
   if (e.target.id === 'same-car') { state.sameCar = e.target.checked; renderView(); }
   if (e.target.id === 'paint-custom') {
@@ -662,6 +723,7 @@ async function boot() {
   state.counts = { all: state.items.length };
   for (const i of state.items) state.counts[i.Category] = (state.counts[i.Category] || 0) + 1;
   state.status = status;
+  state.update = await api.updateStatus();
   state.presets = presets;
   setSwapCount(status.swaps.length);
   renderGameCard();

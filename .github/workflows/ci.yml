@@ -16,8 +16,8 @@ jobs:
       - uses: actions/checkout@v4
       - name: No binary, no game file, no minified code
         run: ./tools/check-repo.sh
-      - name: No network code in the app
-        run: ./tools/check-no-network.sh
+      - name: No network access except signed updates
+        run: ./tools/check-network.sh
 
   tests:
     name: Tests (${{ matrix.os }})

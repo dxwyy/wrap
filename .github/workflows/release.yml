@@ -19,9 +19,9 @@ jobs:
       - name: No binary, no game file, no minified code
         shell: bash
         run: ./tools/check-repo.sh
-      - name: No network code in the app
+      - name: No network access except signed updates
         shell: bash
-        run: ./tools/check-no-network.sh
+        run: ./tools/check-network.sh
       - name: Tests
         run: cargo test -p wrap-core --locked
 
@@ -57,7 +57,11 @@ jobs:
         run: npx tauri icon ui/logo.svg -o src-tauri/icons
 
       - name: Build
-        run: npx tauri build --bundles nsis -- --locked
+        env:
+          # Signs the installer so installed copies accept it as an update.
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ""
+        run: npx tauri build --bundles nsis --config src-tauri/tauri.release.conf.json -- --locked
 
       - name: Collect files and SHA-256
         shell: bash
@@ -68,6 +72,13 @@ jobs:
           cd dist
           sha256sum *.exe > SHA256SUMS.txt
           cat SHA256SUMS.txt
+          # What installed copies read to find the update.
+          setup="Wrap_${VERSION}_x64-setup.exe"
+          jq -n --arg v "$VERSION" --arg sig "$(cat "../target/release/bundle/nsis/$setup.sig")" \
+            --arg url "https://github.com/$GITHUB_REPOSITORY/releases/download/v$VERSION/$setup" \
+            --arg date "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+            '{version: $v, pub_date: $date, platforms: {"windows-x86_64": {signature: $sig, url: $url}}}' > latest.json
+          cat latest.json
 
       - name: Sign build provenance (ties each file to this workflow run)
         uses: actions/attest-build-provenance@v2

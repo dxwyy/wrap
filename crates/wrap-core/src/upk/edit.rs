@@ -240,6 +240,12 @@ impl EditPackage {
         self.key = key;
     }
 
+    /// Adds an object. Its reference is the new number of exports.
+    pub fn add_export(&mut self, mut e: Export) {
+        e.gap = Vec::new();
+        self.exports.push(e);
+    }
+
     /// Byte offset of the package GUID in the plain summary.
     pub fn guid_offset(&self) -> usize {
         self.counts_pos + 11 * 4

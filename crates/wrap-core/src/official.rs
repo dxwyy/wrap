@@ -253,6 +253,118 @@ impl Doc {
         true
     }
 
+    /// Adds a colour to the parameters a car body puts on whatever decal it
+    /// wears, so the paint shows with and without a decal.
+    fn set_skin_param(&mut self, asset: usize, param: &str, c: Rgb) {
+        const LIST: &str = "SkinParameters.VectorParameters";
+        let props = self.props(asset);
+        for p in props.iter().filter(|p| p.path.starts_with(LIST) && p.name == "Name") {
+            if self.names.name(i32_at(self.data(asset), p.at)).eq_ignore_ascii_case(param) {
+                let path = format!("{}Value", p.path.trim_end_matches("Name"));
+                if let Some(v) = props.iter().find(|q| q.path == path) {
+                    put_rgb(self.data_mut(asset), v.at, c);
+                    return;
+                }
+            }
+        }
+        let mut e = Vec::new();
+        self.tag(&mut e, "Name", "NameProperty", 8, None);
+        for v in [self.name(param), 0] {
+            e.extend_from_slice(&v.to_le_bytes());
+        }
+        self.tag(&mut e, "Value", "StructProperty", 16, Some("LinearColor"));
+        for v in [c[0], c[1], c[2], 1.0] {
+            e.extend_from_slice(&v.to_le_bytes());
+        }
+        for v in [self.name("None"), 0] {
+            e.extend_from_slice(&v.to_le_bytes());
+        }
+        // A struct's size sits 16 bytes before its value, an array's 8.
+        let outer = props.iter().find(|p| p.path == "SkinParameters").map(|p| (p.at, p.size));
+        let array = props.iter().find(|p| p.path == LIST).map(|p| (p.at, p.size));
+        match (outer, array) {
+            (Some((oat, osize)), Some((at, size))) => {
+                let n = i32_at(self.data(asset), at);
+                let grow = e.len();
+                let d = self.data_mut(asset);
+                put_i32(d, at, n + 1);
+                put_i32(d, at - 8, (size + grow) as i32);
+                put_i32(d, oat - 16, (osize + grow) as i32);
+                d.splice(at + size..at + size, e);
+            }
+            _ => {
+                let mut list = Vec::new();
+                self.tag(&mut list, "VectorParameters", "ArrayProperty", 4 + e.len(), None);
+                list.extend_from_slice(&1i32.to_le_bytes());
+                list.extend(e);
+                if let Some((oat, osize)) = outer {
+                    let d = self.data_mut(asset);
+                    put_i32(d, oat - 16, (osize + list.len()) as i32);
+                    d.splice(oat..oat, list);
+                } else if let Some((start, _, _)) = props::bounds(&self.names, self.data(asset)) {
+                    for v in [self.name("None"), 0] {
+                        list.extend_from_slice(&v.to_le_bytes());
+                    }
+                    let mut new = Vec::new();
+                    self.tag(&mut new, "SkinParameters", "StructProperty", list.len(), Some("MaterialParams"));
+                    new.extend(list);
+                    self.data_mut(asset).splice(start..start, new);
+                }
+            }
+        }
+    }
+
+    /// Where a skeletal mesh keeps its material references.
+    fn skeletal_slots(&self, mesh: usize) -> Vec<usize> {
+        let Some((_, end, _)) = props::bounds(&self.names, self.data(mesh)) else { return vec![] };
+        let d = self.data(mesh);
+        for p in (end..(end + 64).min(d.len().saturating_sub(8))).step_by(4) {
+            let count = i32_at(d, p);
+            if (1..=32).contains(&count) && (0..count as usize).all(|k| self.is_material(i32_at(d, p + 4 + 4 * k))) {
+                return (0..count as usize).map(|k| p + 4 + 4 * k).collect();
+            }
+        }
+        vec![]
+    }
+
+    /// New material instance on top of `parent`, a material from another
+    /// package that cannot be edited here. Returns its reference.
+    fn child_material(&mut self, parent: i32) -> Option<i32> {
+        let model = (0..self.pkg.exports.len()).find(|&i| self.class(i) == "MaterialInstanceConstant")?;
+        let mut data = (-1i32).to_le_bytes().to_vec();
+        self.tag(&mut data, "Parent", "ObjectProperty", 4, None);
+        data.extend_from_slice(&parent.to_le_bytes());
+        for v in [self.name("None"), 0] {
+            data.extend_from_slice(&v.to_le_bytes());
+        }
+        let name = self.name(&format!("{}_Wrap", self.pkg.object_name(parent)));
+        let mut e = self.pkg.exports[model].clone();
+        e.name = [name, 0];
+        e.data = data;
+        self.pkg.add_export(e);
+        Some(self.pkg.exports.len() as i32)
+    }
+
+    /// Gives every material of a car body the paint. Returns how many.
+    fn paint_body(&mut self, asset: usize, param: &str, c: Rgb) -> usize {
+        self.set_skin_param(asset, param, c);
+        let mesh = self.find(asset, "Mesh").map(|p| i32_at(self.data(asset), p.at)).unwrap_or(0);
+        let mut n = 1;
+        let Some(mesh) = usize::try_from(mesh).ok().and_then(|m| m.checked_sub(1)).filter(|m| *m < self.pkg.exports.len()) else { return n };
+        for at in self.skeletal_slots(mesh) {
+            let mut r = i32_at(self.data(mesh), at);
+            if self.mic(r).is_none() {
+                let Some(child) = self.child_material(r) else { continue };
+                put_i32(self.data_mut(mesh), at, child);
+                r = child;
+            }
+            if let Some(i) = self.mic(r) {
+                n += self.set_material_param(i, param, &[c[0], c[1], c[2], 1.0]) as usize;
+            }
+        }
+        n
+    }
+
     /// Sets the value a particle parameter falls back to when the game gives
     /// none, which is always the case for an unpainted item.
     fn set_particle_param(&mut self, param: &str, value: &[f32]) -> usize {
@@ -315,16 +427,7 @@ impl Doc {
                     }
                 }
             } else {
-                // Bounds, then the list of materials.
-                for p in (end..(end + 64).min(d.len().saturating_sub(8))).step_by(4) {
-                    let count = i32_at(&d, p);
-                    if (1..=32).contains(&count) && (0..count as usize).all(|k| self.is_material(i32_at(&d, p + 4 + 4 * k))) {
-                        if slot < count as usize {
-                            hits.push(p + 4 + 4 * slot);
-                        }
-                        break;
-                    }
-                }
+                hits.extend(self.skeletal_slots(i).get(slot));
             }
             for h in hits {
                 put_i32(self.data_mut(i), h, painted);
@@ -488,6 +591,10 @@ pub fn paint_package(file: &[u8], package: &str, object: &str, keys: &KeyRing, s
             doc.redirect_meshes(slot, r);
         }
         targets.extend(doc.mic(r));
+    }
+    if doc.class(asset) == "ProductAsset_Body_TA" && doc.get_bool(settings, "bPaintBody") {
+        let (name, c) = params[0].clone();
+        changed += doc.paint_body(asset, &name, c);
     }
     let particles = doc.get_bool(settings, "bPaintParticles");
     if targets.is_empty() {

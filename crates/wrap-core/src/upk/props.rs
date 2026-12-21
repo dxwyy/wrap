@@ -60,6 +60,8 @@ fn list(pkg: &Package, d: &[u8], mut p: usize, prefix: &str, out: &mut Vec<Prop>
         if ty == "StructProperty" && !matches!(inner.as_str(), "LinearColor" | "Color" | "Vector" | "Guid" | "Rotator" | "Vector2D") {
             let mut sub = Vec::new();
             if list(pkg, value, 0, &format!("{path}."), &mut sub, depth + 1) == Some(size) {
+                // The struct itself first, then its fields.
+                out.push(Prop { path: path.clone(), name: name.clone(), ty: ty.clone(), inner: inner.clone(), at: p, size });
                 out.extend(sub.into_iter().map(|mut s| {
                     s.at += p;
                     s

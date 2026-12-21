@@ -255,8 +255,11 @@ impl Manager {
         if target.is_none() && paint.is_none() {
             return Err(Error::msg("Choisis un item à voir à la place, ou une peinture."));
         }
-        if !crate::COSMETIC_CATEGORIES.contains(&owned.category.as_str()) {
-            return Err(Error::msg("Wrap ne change que les items cosmétiques, pas les voitures."));
+        if owned.category == crate::PAINT_ONLY && target.is_some() {
+            return Err(Error::msg("Wrap peint les voitures, mais ne les remplace pas par une autre."));
+        }
+        if owned.category != crate::PAINT_ONLY && !crate::COSMETIC_CATEGORIES.contains(&owned.category.as_str()) {
+            return Err(Error::msg("Wrap ne sait pas modifier cette catégorie d'items."));
         }
         if let Some(t) = &target {
             if owned.category != t.category {
@@ -332,8 +335,11 @@ impl Manager {
     fn paint(&self, bytes: &[u8], file: &str, item: &Item, paint: &Paint) -> Result<Vec<u8>> {
         let object = item.object_name.as_deref().unwrap_or(&item.asset_package);
         let source = crate::official::by_name(&paint.name).map_or(crate::official::Source::Custom(paint.rgb), crate::official::Source::Official);
-        crate::official::paint_package(bytes, file, object, &self.keys, source)
-            .or_else(|_| crate::paint::recolor_package(bytes, file, &self.keys, paint.rgb).map(|r| r.0))
+        let official = crate::official::paint_package(bytes, file, object, &self.keys, source);
+        if item.category == crate::PAINT_ONLY {
+            return official; // a plain recolour would only touch its effects
+        }
+        official.or_else(|_| crate::paint::recolor_package(bytes, file, &self.keys, paint.rgb).map(|r| r.0))
     }
 
     /// Records the change first, then writes. A crash in between leaves a

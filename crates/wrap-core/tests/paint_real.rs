@@ -167,3 +167,14 @@ fn neural_network_shown_as_cobalt_affluenter() {
         assert_eq!(c, [0.08, 0.2, 1.0], "official Cobalt on the painted material");
     });
 }
+
+#[test]
+fn octane_in_titanium_white() {
+    on_real_files(&["Body_Octane_SF.upk"], "Body_Octane", None, ("Titanium White", [244, 244, 244]), |pkg, _| {
+        let asset = pkg.exports.iter().find(|e| pkg.class_of(e) == "ProductAsset_Body_TA" && pkg.name(e.name) == "Body_Octane").unwrap();
+        let ps = props::read(pkg, &asset.data).unwrap();
+        let name = ps.iter().find(|p| p.path == "SkinParameters.VectorParameters[2].Name").expect("paint added for decals");
+        assert_eq!(pkg.name(i32::from_le_bytes(asset.data[name.at..name.at + 4].try_into().unwrap())), "TrimColor");
+        assert_eq!(pkg.exports.iter().filter(|e| pkg.name(e.name).ends_with("_Wrap")).count(), 2, "body and chassis materials");
+    });
+}

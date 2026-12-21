@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Build src-tauri/resources/items.json from VelocityRL's resources/items.json.
 
-Keeps only cosmetic categories (car bodies are left out on purpose), drops the duplicated snake_case
+Keeps only cosmetic categories (car bodies only when paintable: Wrap
+paints them but never swaps them), drops the duplicated snake_case
 fields and every thumbnail URL (third-party images are never used), and writes
 one item per line so the file stays readable and diffable.
 
@@ -14,6 +15,7 @@ from pathlib import Path
 
 # Upstream slot name -> Wrap category id
 SLOTS = {
+    "Body": "body",
     "Wheels": "wheels",
     "Rocket Boost": "boost",
     "Goal Explosion": "goal_explosion",
@@ -39,6 +41,8 @@ def main() -> int:
     for it in src["items"]:
         cat = SLOTS.get(it.get("Slot"))
         if not cat or not it.get("AssetPackage") or not it.get("Product"):
+            continue
+        if cat == "body" and not it.get("Paintable"):
             continue
         row = {k: it.get(k) for k in KEEP}
         row["Category"] = cat

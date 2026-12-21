@@ -13,9 +13,9 @@ Wrap est open source, se met à jour tout seul depuis ce dépôt (c'est sa **seu
 
 ## Ce que fait Wrap
 
-- **Swaps cosmétiques** : roues, boosts, goal explosions, trails, antennes, toppers et décals. Les voitures ne sont pas prises en charge, volontairement.
+- **Swaps cosmétiques** : roues, boosts, goal explosions, trails, antennes, toppers et décals. Les voitures peuvent être peintes, mais pas remplacées par une autre.
 - **Versions peintes** : la version peinte officielle de chaque item est dans la liste, comme un item à part (la traînée Classic en noir, une jante en Blanc titane…). Wrap applique les règles et les couleurs que le jeu a prévues pour cet item. Une couleur libre est aussi possible, et les items sans version peinte, comme l'Alpha Boost, sont recolorés directement.
-- **Recherche tolérante aux fautes** sur 7 222 items, avec filtres par catégorie et par rareté. Les décals peuvent être limités à la voiture concernée.
+- **Recherche tolérante aux fautes** sur 7 346 items, avec filtres par catégorie et par rareté. Les décals peuvent être limités à la voiture concernée.
 - **Images des items** lues directement dans ton installation du jeu, jamais téléchargées.
 - **Mises à jour automatiques** : au lancement, Wrap installe la dernière version publiée ici, après avoir vérifié sa signature.
 - **Liste des swaps actifs**, avec annulation un par un ou « Tout restaurer ».

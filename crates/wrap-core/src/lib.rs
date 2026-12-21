@@ -66,7 +66,10 @@ impl From<std::io::Error> for Error {
 
 pub type Result<T> = std::result::Result<T, Error>;
 
-/// The only categories Wrap swaps. Car bodies are left out on purpose.
+/// Car bodies can be painted, never swapped.
+pub const PAINT_ONLY: &str = "body";
+
+/// The only categories Wrap swaps.
 pub const COSMETIC_CATEGORIES: [&str; 7] = ["wheels", "boost", "goal_explosion", "trail", "antenna", "topper", "decal"];
 
 pub fn sha256_hex(data: &[u8]) -> String {
@@ -137,7 +140,7 @@ pub fn load_items(json: &str) -> Result<Vec<Item>> {
         items: Vec<Item>,
     }
     let f: File = serde_json::from_str(json).map_err(|e| Error::msg(format!("items.json: {e}")))?;
-    Ok(f.items.into_iter().filter(|i| COSMETIC_CATEGORIES.contains(&i.category.as_str())).collect())
+    Ok(f.items.into_iter().filter(|i| i.category == PAINT_ONLY || COSMETIC_CATEGORIES.contains(&i.category.as_str())).collect())
 }
 
 #[cfg(test)]
@@ -149,6 +152,6 @@ mod tests {
         for cat in super::COSMETIC_CATEGORIES {
             assert!(items.iter().any(|i| i.category == cat), "missing {cat}");
         }
-        assert!(items.iter().all(|i| i.category != "body"), "car bodies must not be listed");
+        assert!(items.iter().filter(|i| i.category == super::PAINT_ONLY).all(|i| i.paintable == Some(true)), "cars are listed only to be painted");
     }
 }

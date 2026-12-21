@@ -4,6 +4,7 @@ import { icons } from './icons.js';
 // ------------------------------------------------------------- constants --
 const CATEGORIES = [
   { id: 'all', label: 'Tout' },
+  { id: 'body', label: 'Voitures' },
   { id: 'wheels', label: 'Roues' },
   { id: 'boost', label: 'Boosts' },
   { id: 'goal_explosion', label: 'Goal explosions' },
@@ -186,6 +187,8 @@ function computeResults() {
   if (state.active === 'target' && state.owned && state.owned.Category === 'decal' && state.sameCar && state.owned.CompatibleBodyId != null) {
     list = list.filter((i) => i.CompatibleBodyId === state.owned.CompatibleBodyId);
   }
+  // Cars are painted, never replaced: only the car's own versions.
+  if (picking && state.owned.Category === 'body') list = [state.owned];
   const search = (words) => {
     if (!words.length) return list;
     const scored = [];
@@ -427,7 +430,9 @@ function setTitle(title, sub) {
 function renderCatalog() {
   const cat = CAT[state.category];
   const picking = state.active === 'target' && state.owned;
-  setTitle(cat.label, picking
+  setTitle(cat.label, picking && state.owned.Category === 'body'
+    ? `Choisis la peinture de ta ${state.owned.Product}. Elle colore les garnitures, comme la version peinte du jeu.`
+    : picking
     ? `Choisis ce que tu veux voir à la place de « ${state.owned.Product} ».`
     : 'Choisis un item que tu possèdes, puis celui que tu veux voir à sa place.');
 
@@ -469,7 +474,7 @@ function cardHtml({ it, paint }) {
   const dim = state.active === 'target' && state.owned && it.Category !== state.owned.Category ? 'dim' : '';
   const swapped = state.status.swaps.find((s) => s.owned.ID === it.ID);
   const tag = sel === 'sel-owned' ? '<span class="tag owned">Possédé</span>'
-    : sel === 'sel-target' ? '<span class="tag target">À voir</span>'
+    : sel === 'sel-target' && !paint ? '<span class="tag target">À voir</span>'
     : swapped && !paint ? `<span class="tag swapped" title="Remplacé par ${esc(swapped.target.Product)}">Swappé</span>` : '';
   return `<button class="card ${sel} ${dim}" data-id="${it.ID}" data-paint-name="${esc(paint?.name || '')}" data-rc="${r.color}">
     ${tag}${paint ? `<span class="paint-badge ${isLight(paint.rgb) ? 'light' : ''}" data-bg="${hex(paint.rgb)}">${esc(paintName(paint))}</span>` : ''}<div class="thumb ${thumbs.get(it.ID) ? 'has-img' : ''}" data-thumb="${it.ID}">${thumbInner(it)}</div>

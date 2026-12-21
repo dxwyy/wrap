@@ -148,9 +148,11 @@ struct Mip {
 }
 
 /// Finds the mip levels stored inline after the properties. The layout
-/// varies between engine builds, so headers are recognised by their content:
-/// a bulk-data header whose element count is exactly the byte size of a mip
-/// of this texture, followed by its data and its width and height.
+/// varies between engine builds (Rocket League adds a 0x10000 flag and drops
+/// the file offset for inline data), so headers are recognised by content:
+/// flags, element count, size on disk, an optional 4- or 8-byte offset, then
+/// exactly one mip's worth of data followed by that mip's width and height.
+/// Mips kept in a separate texture cache file (.tfc) are skipped.
 fn find_mips(e: &Export, from: usize, w0: u32, h0: u32, format: Option<Format>) -> Vec<Mip> {
     let d = &e.data;
     let formats: Vec<Format> = match format {
@@ -159,12 +161,12 @@ fn find_mips(e: &Export, from: usize, w0: u32, h0: u32, format: Option<Format>) 
     };
     let mut out = Vec::new();
     let mut p = from;
-    while p + 16 <= d.len() {
+    while p + 12 <= d.len() {
         let flags = u32::from_le_bytes(d[p..p + 4].try_into().unwrap());
         let count = i32_at(d, p + 4).unwrap_or(-1);
         let disk = i32_at(d, p + 8).unwrap_or(-1);
         let found = (|| {
-            if flags & (BULK_SEPARATE_FILE | BULK_OTHER_CODECS) != 0 || flags > 0xFFFF || count <= 0 || disk <= 0 {
+            if flags & (BULK_SEPARATE_FILE | BULK_OTHER_CODECS) != 0 || flags & !0x0001_FFFF != 0 || count <= 0 || disk <= 0 {
                 return None;
             }
             let (count, disk) = (count as usize, disk as usize);
@@ -172,25 +174,25 @@ fn find_mips(e: &Export, from: usize, w0: u32, h0: u32, format: Option<Format>) 
             if !zlib && count != disk {
                 return None;
             }
-            let start = p + 16;
-            let payload = d.get(start..start + disk)?;
             for level in 0..14 {
                 let (w, h) = ((w0 >> level).max(1), (h0 >> level).max(1));
                 for &f in &formats {
                     if f.data_size(w, h) != count {
                         continue;
                     }
-                    // The mip's own width and height follow its data.
-                    let tail = (i32_at(d, start + disk), i32_at(d, start + disk + 4));
-                    let offset_ok = i32_at(d, p + 12).is_some_and(|o| o as usize == e.serial_offset + start);
-                    if tail != (Some(w as i32), Some(h as i32)) && !offset_ok {
-                        continue;
+                    for header in [12usize, 16, 20] {
+                        let start = p + header;
+                        let Some(payload) = d.get(start..start + disk) else { continue };
+                        // The mip's own width and height follow its data.
+                        if (i32_at(d, start + disk), i32_at(d, start + disk + 4)) != (Some(w as i32), Some(h as i32)) {
+                            continue;
+                        }
+                        let data = if zlib { compression::decompress_chunk(payload).ok()? } else { payload.to_vec() };
+                        if data.len() != count {
+                            return None;
+                        }
+                        return Some((Mip { w, h, format: f, data }, start + disk + 8));
                     }
-                    let data = if zlib { compression::decompress_chunk(payload).ok()? } else { payload.to_vec() };
-                    if data.len() != count {
-                        return None;
-                    }
-                    return Some((Mip { w, h, format: f, data }, start + disk));
                 }
             }
             None

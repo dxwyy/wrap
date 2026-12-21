@@ -14,7 +14,7 @@ Wrap est open source, ne fait **aucune connexion réseau** et sauvegarde chaque 
 ## Ce que fait Wrap
 
 - **Swaps cosmétiques** : roues, boosts, goal explosions, trails, antennes, toppers et décals. Les voitures ne sont pas prises en charge, volontairement.
-- **Peinture** : recolore un item, avec l'une des 13 couleurs standard (Pink, Cobalt, Titanium White…) ou une couleur libre, seul ou en plus d'un swap. Par exemple, un Gold Rush (« Alpha Boost ») rose. Wrap change les couleurs enregistrées dans le paquet de l'item, en gardant leur intensité.
+- **Peinture** : recolore un item, avec l'une des 13 couleurs standard (Pink, Cobalt, Titanium White…) ou une couleur libre, seul ou en plus d'un swap. Par exemple, un Alpha Boost rose. Wrap change les couleurs enregistrées dans le paquet de l'item, en gardant leur intensité.
 - **Recherche tolérante aux fautes** sur 7 222 items, avec filtres par catégorie et par rareté. Les décals peuvent être limités à la voiture concernée.
 - **Images des items** lues directement dans ton installation du jeu. Rien n'est téléchargé.
 - **Liste des swaps actifs**, avec annulation un par un ou « Tout restaurer ».

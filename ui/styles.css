@@ -230,8 +230,8 @@ button, select, input { font: inherit; color: inherit; }
 .pill-item .n { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pill-item .s { font-size: 12.5px; color: var(--faint); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .row-card .arrow { color: var(--faint); width: 18px; height: 18px; }
-.row-card .end { display: flex; align-items: center; justify-content: flex-end; gap: 12px; width: 300px; }
-.status { font-size: 13px; display: inline-flex; align-items: center; gap: 6px; color: var(--faint); }
+.row-card .end { display: flex; align-items: center; justify-content: flex-end; gap: 12px; width: 340px; }
+.status { white-space: nowrap; font-size: 13px; display: inline-flex; align-items: center; gap: 6px; color: var(--faint); }
 .status .nav-icon { width: 15px; height: 15px; }
 .status.changed { color: var(--warn); }
 

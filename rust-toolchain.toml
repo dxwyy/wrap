@@ -1,0 +1,4 @@
+# Same compiler everywhere (local builds and CI), for builds anyone can redo.
+[toolchain]
+channel = "1.100.1"
+profile = "minimal"

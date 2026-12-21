@@ -1,0 +1,95 @@
+# Builds the Windows app from the public code when a version tag is pushed
+# (git tag v0.1.0 && git push origin v0.1.0), after the tests pass, then
+# publishes the files with their SHA-256 and a signed build provenance.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    name: Rules and tests
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: No binary, no game file, no minified code
+        shell: bash
+        run: ./tools/check-repo.sh
+      - name: No network code in the app
+        shell: bash
+        run: ./tools/check-no-network.sh
+      - name: Tests
+        run: cargo test -p veneer-core --locked
+
+  build:
+    name: Build and publish
+    needs: checks
+    runs-on: windows-latest
+    permissions:
+      contents: write      # create the release
+      id-token: write      # sign the build provenance
+      attestations: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: lts/*
+          cache: npm
+
+      - name: Tag must match the app version
+        shell: bash
+        run: |
+          v=$(node -p "require('./src-tauri/tauri.conf.json').version")
+          if [ "v$v" != "$GITHUB_REF_NAME" ]; then
+            echo "Tag $GITHUB_REF_NAME does not match version $v in tauri.conf.json"; exit 1
+          fi
+          echo "VERSION=$v" >> "$GITHUB_ENV"
+
+      - name: Install the Tauri CLI (version locked in package-lock.json)
+        run: npm ci
+
+      - name: Generate icons from ui/logo.svg
+        run: npx tauri icon ui/logo.svg -o src-tauri/icons
+
+      - name: Build
+        run: npx tauri build --bundles nsis -- --locked
+
+      - name: Collect files and SHA-256
+        shell: bash
+        run: |
+          mkdir dist
+          cp target/release/veneer.exe "dist/Veneer_${VERSION}_x64_portable.exe"
+          cp target/release/bundle/nsis/*.exe dist/
+          cd dist
+          sha256sum *.exe > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+
+      - name: Sign build provenance (ties each file to this workflow run)
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: dist/*.exe
+
+      - name: Publish the release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          {
+            echo "Built by GitHub Actions from commit \`$GITHUB_SHA\`, run $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID."
+            echo
+            echo "### SHA-256"
+            echo
+            echo '```'
+            cat dist/SHA256SUMS.txt
+            echo '```'
+            echo
+            echo "Check a download (PowerShell): \`Get-FileHash .\\<file>.exe -Algorithm SHA256\`"
+            echo
+            echo "Check it was built here: \`gh attestation verify <file>.exe -R $GITHUB_REPOSITORY\`"
+          } > notes.md
+          gh release create "$GITHUB_REF_NAME" dist/* --title "Veneer $GITHUB_REF_NAME" --notes-file notes.md

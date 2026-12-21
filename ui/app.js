@@ -608,12 +608,23 @@ async function boot() {
   renderGameCard();
   renderBanners();
   renderView();
+  if (isMock) demoFromUrl();
   // The game can be started or closed at any time; keep the lock state fresh.
   setInterval(async () => {
     const before = JSON.stringify([state.status.gameRunning, state.status.changedFiles]);
     await refreshStatus();
     if (before !== JSON.stringify([state.status.gameRunning, state.status.changedFiles])) renderComposer();
   }, 3000);
+}
+
+// Browser preview only (never inside the app): ?view=swaps|presets and
+// ?pick=<ownedId>,<targetId> set up a screen for screenshots.
+function demoFromUrl() {
+  const q = new URLSearchParams(location.search);
+  const [owned, target] = (q.get('pick') || '').split(',').map(Number);
+  if (owned) pickItem(owned);
+  if (target) pickItem(target);
+  if (q.get('view')) { state.view = q.get('view'); renderView(); }
 }
 
 boot().catch((e) => {

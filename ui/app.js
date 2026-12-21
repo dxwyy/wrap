@@ -1,6 +1,7 @@
 import { api, isMock } from './api.js';
 import { icons } from './icons.js';
-import { showBall } from './ball.js';
+import { viewer } from './model.js';
+import { calm, countTo, glide, movePill, reveal, wave } from './motion.js';
 
 const { prefs } = window; // prefs.js, loaded in <head>
 
@@ -63,6 +64,8 @@ const state = {
   favOnly: false,
   ball: null, // { mesh, picture } read from the game
   ballPick: null, // picture chosen, not applied yet
+  cars: {}, // shape of each car, by id
+  decalPick: null, // same as ballPick, for a decal
 };
 
 // --------------------------------------------------------------- helpers --
@@ -242,7 +245,11 @@ function modal({ title, text, input, value = '', max = 60, confirm = 'Confirmer'
     const inp = $('#modal-input');
     (inp || root.querySelector('[data-a="ok"]')).focus();
     if (value) inp.select();
-    const done = (v) => { root.innerHTML = ''; document.removeEventListener('keydown', onKey); resolve(v); };
+    const box = root.firstElementChild;
+    const done = (v) => {
+      if (calm()) box.remove();
+      else { box.classList.add('closing'); setTimeout(() => box.remove(), 190); }
+      document.removeEventListener('keydown', onKey); resolve(v); };
     const ok = () => {
       if (inp && !inp.value.trim()) { inp.focus(); return; }
       done(inp ? inp.value.trim() : true);
@@ -432,14 +439,8 @@ function renderComposer() {
 }
 
 // ----------------------------------------------------------------- views --
-// Runs a change of screen as one movement: the browser fades what changed and
-// slides what has a `view-transition-name` from its old place to its new one.
-function glide(update) {
-  if (!document.startViewTransition || prefs.get('calm') || matchMedia('(prefers-reduced-motion: reduce)').matches) return update();
-  const move = document.startViewTransition(update);
-  move.ready.catch(() => {}); // skipped by a newer one: the change itself still happened
-  return move.finished;
-}
+const MENU = [...CATEGORIES.map((c) => c.id), 'custom', 'swaps', 'presets', 'settings'];
+const placeInMenu = () => MENU.indexOf(state.view === 'catalog' ? state.category : state.view);
 
 function renderView() {
   renderNav();
@@ -486,10 +487,11 @@ function renderCatalog() {
       ${decalPick ? `<label class="toggle"><input type="checkbox" class="switch" id="same-car" ${state.sameCar ? 'checked' : ''}>Seulement pour ${esc(state.owned.CompatibleBodyName)}</label>` : ''}
       <button class="btn sm fav-filter" data-act="fav-only" aria-pressed="${state.favOnly}">${ico('star')}Favoris</button>
       <span class="spacer"></span>
-      <span class="result-count">${plural(state.results.length, 'item', 'items')}</span>
+      <span class="result-count" id="result-count"></span>
     </div>
     <div class="grid" id="grid"></div>
     <div class="sentinel" id="sentinel"></div>`;
+  countTo($('#result-count'), state.results.length, (n) => plural(n, 'item', 'items'));
   if (!state.results.length) {
     $('#grid').outerHTML = `<div class="empty">${ico('search')}${state.favOnly && !state.query ? '<h3>Pas encore de favori ici</h3><div>Clique sur l’étoile d’un item pour le retrouver ici.</div>' : '<h3>Aucun item ne correspond</h3><div>Essaie un autre mot ou une autre catégorie.</div>'}</div>`;
     return;
@@ -574,7 +576,7 @@ function renderSwaps() {
       return `<div class="row-card" data-swap="${s.id}">
         <div class="pill-item">${thumbMini(s.owned)}<div><div class="n">${esc(s.owned.Product)}</div><div class="s">${CAT[s.owned.Category].label}</div></div></div>
         <span class="arrow">${icons.arrow}</span>
-        ${s.skin != null ? `<div class="pill-item"><span class="thumb-mini">${s.owned.ID === -2 ? icons.title : s.owned.ID === -3 ? icons.gauge : icons.upload_img}</span><div><div class="n">${esc(s.skin || 'Couleur de la barre')}</div><div class="s">${esc(s.file)}</div></div></div>` : `<div class="pill-item">${thumbMini(s.target)}<div><div class="n">${esc(s.target.Product)}${s.paint ? ` <span class="paint-chip"><span class="rdot" data-bg="${hex(s.paint.rgb)}"></span>${esc(paintLabel(s.paint))}</span>` : ''}</div><div class="s">${esc(s.file)}</div></div></div>`}
+        ${s.skin != null ? `<div class="pill-item"><span class="thumb-mini">${s.owned.ID === -2 ? icons.title : s.owned.ID === -3 ? icons.gauge : s.owned.ID >= 0 ? icons.decal : icons.upload_img}</span><div><div class="n">${esc(s.skin || 'Couleur de la barre')}</div><div class="s">${esc(s.file)}</div></div></div>` : `<div class="pill-item">${thumbMini(s.target)}<div><div class="n">${esc(s.target.Product)}${s.paint ? ` <span class="paint-chip"><span class="rdot" data-bg="${hex(s.paint.rgb)}"></span>${esc(paintLabel(s.paint))}</span>` : ''}</div><div class="s">${esc(s.file)}</div></div></div>`}
         <div class="end">
           <span class="status ${changed ? 'changed' : ''}">${changed ? ico('alert') + 'Remplacé par une mise à jour' : relTime(s.appliedAt)}</span>
           <button class="btn sm" data-act="revert" data-id="${s.id}" ${blocked ? 'disabled' : ''}>${ico('undo')}Annuler</button>
@@ -589,7 +591,32 @@ function paintMinis(root) {
   applyVars(root);
 }
 
-// Your own ball, boost gauge and title, on one page.
+// Your own decals: the file picked, shown on its car, then the list in place.
+function decalCard(off) {
+  const pick = state.decalPick;
+  const active = state.status.swaps.filter((s) => s.owned.ID >= 0 && s.skin != null);
+  const car = pick && (state.byId.get(pick.bodyId)?.Product || 'cette voiture');
+  const owned = pick ? state.items.filter((i) => i.Category === 'decal' && i.CompatibleBodyId === pick.bodyId) : [];
+  return `<section class="ball-card decal-card">
+      ${pick ? `<div class="car-stage" id="car-stage"></div>` : ''}
+      <div class="ball-body">
+        <div class="n">Décal${pick ? ` : ${esc(pick.name)}` : ''}</div>
+        <div class="s">${pick
+    ? `Pour ${esc(car)}. Choisis un décal que tu possèdes : le tien s’affichera à sa place. L’aperçu est simplifié, le jeu ajoute ses reflets et tes couleurs.`
+    : 'Le fichier <code>.json</code> d’un décal perso (format AlphaConsole ou BakkesMod), avec ses images à côté. Tu le vois en 3D sur la voiture avant de l’appliquer.'}</div>
+        ${pick ? `<div class="fields">
+          ${pick.names.length > 1 ? `<label class="field" for="decal-which">Version<select class="select" id="decal-which">${pick.names.map((n, i) => `<option value="${i}" ${i === pick.which ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select></label>` : ''}
+          <label class="field" for="decal-owned">À la place de<input id="decal-owned" list="decal-list" autocomplete="off" spellcheck="false" placeholder="Ton décal sur ${esc(car)}"></label>
+          <datalist id="decal-list">${owned.map((i) => `<option value="${esc(i.Product)}"></option>`).join('')}</datalist></div>` : ''}
+        <div class="ball-actions">${pick
+    ? `<button class="btn primary" data-act="decal-apply" ${off}>${icons.check}Mettre sur la voiture</button><button class="btn" data-act="decal-pick">Autre fichier</button><button class="btn ghost" data-act="decal-drop">Laisser tomber</button>`
+    : `<button class="btn primary" data-act="decal-pick" ${off}>${icons.decal}Choisir un décal</button>`}</div>
+        ${active.map((s) => `<div class="decal-on"><span><strong>${esc(s.skin)}</strong> à la place de ${esc(s.owned.Product)}</span><button class="btn xs" data-act="revert" data-id="${s.id}">${ico('undo')}Annuler</button></div>`).join('')}
+      </div>
+    </section>`;
+}
+
+// Your own ball, decals, boost gauge and title, on one page.
 function renderCustom() {
   setTitle('Perso', 'Tes images et tes textes dans le jeu. Toi seul les vois.');
   const active = (id) => state.status.swaps.find((s) => s.owned.ID === id);
@@ -611,6 +638,7 @@ function renderCustom() {
         </div>
       </div>
     </section>
+    ${decalCard(off)}
     <section class="ball-card">
       <div class="gauge" role="img" aria-label="Aperçu de la jauge">
         <img id="gauge-img" alt="" hidden>
@@ -640,17 +668,31 @@ function renderCustom() {
   previewTitle();
   previewBar();
   previewBall();
+  previewCar();
   api.gaugePicture().then((src) => {
     const img = $('#gauge-img');
     if (img && src) { img.src = src; img.hidden = false; }
   }).catch(() => {}); // no game folder yet: the gauge is drawn without its background
 }
 
+const showBall = viewer({ label: 'Aperçu du ballon, à faire tourner à la souris', width: 132, height: 132, size: 0.94 });
+const showCar = viewer({ label: 'Aperçu de la voiture, à faire tourner à la souris', width: 640, height: 250, size: 1.75, yaw: -0.9, pitch: 0.24 });
+
+async function previewCar() {
+  const pick = state.decalPick;
+  const stage = $('#car-stage');
+  if (!pick || !stage) return;
+  try {
+    state.cars[pick.bodyId] ||= await api.carModel(pick.bodyId);
+    if (stage.isConnected) await showCar(stage, state.cars[pick.bodyId], pick.picture, calm());
+  } catch (e) { stage.textContent = String(e?.message || e); }
+}
+
 async function previewBall() {
   const stage = $('#ball-stage');
   try {
     state.ball ||= await api.ballModel();
-    if (stage.isConnected) await showBall(stage, state.ball.mesh, (state.ballPick || state.ball).picture, prefs.get('calm'));
+    if (stage.isConnected) await showBall(stage, state.ball.mesh, (state.ballPick || state.ball).picture, calm());
   } catch { /* no game folder, or no 3D on this PC: the drawing stays */ }
 }
 
@@ -680,7 +722,10 @@ function previewTitle() {
   text.style.setProperty('--rc', color);
 }
 
-const ACCENTS = [['blue', 'Bleu', '#0071e3'], ['purple', 'Violet', '#8944ab'], ['pink', 'Rose', '#cf2468'], ['red', 'Rouge', '#d70015'], ['orange', 'Orange', '#b84a00'], ['green', 'Vert', '#1d7f38'], ['grey', 'Graphite', '#636366']];
+const ACCENTS = [['blue', 'Bleu', '#0071e3'], ['purple', 'Violet', '#7a3ff2'], ['pink', 'Rose', '#cf2468'], ['red', 'Rouge', '#d70015'], ['orange', 'Orange', '#b84a00'], ['green', 'Vert', '#0b7d4f'], ['grey', 'Graphite', '#636366']];
+
+// Name, and the accent that goes with it.
+const THEMES = [['auto', 'Auto'], ['light', 'Clair'], ['dark', 'Sombre'], ['violet', 'Violet', 'purple'], ['ocean', 'Bleu', 'blue'], ['ruby', 'Rouge', 'red'], ['emerald', 'Vert', 'green']];
 
 function renderSettings() {
   setTitle('Paramètres', 'Tes réglages restent sur ce PC.');
@@ -692,8 +737,8 @@ function renderSettings() {
   const view = $('#view');
   view.innerHTML = `<div class="settings">
     ${group('Apparence', [
-      row('Thème', '', choice('theme', 'Thème', [['light', 'Clair'], ['dark', 'Sombre'], ['auto', 'Auto']])),
-      row('Couleur', '', `<div class="accents" role="group" aria-label="Couleur">${ACCENTS.map(([v, name, c]) => `<button data-pref="accent" data-value="${v}" data-rc="${c}" title="${name}" aria-label="${name}" aria-pressed="${prefs.get('accent') === v}"></button>`).join('')}</div>`),
+      `<div class="set-row themes"><div>Thème</div><div class="theme-list" role="group" aria-label="Thème">${THEMES.map(([v, name]) => `<button class="theme" data-pref="theme" data-value="${v}" data-theme="${v === 'auto' ? 'dark' : v}" aria-pressed="${prefs.get('theme') === v}"><span class="sample"><i></i><i></i><i></i>${v === 'auto' ? '<span class="half" data-theme="light"></span>' : ''}</span><em>${name}</em></button>`).join('')}</div></div>`,
+      row('Couleur des boutons', '', `<div class="accents" role="group" aria-label="Couleur">${ACCENTS.map(([v, name, c]) => `<button data-pref="accent" data-value="${v}" data-rc="${c}" title="${name}" aria-label="${name}" aria-pressed="${prefs.get('accent') === v}"></button>`).join('')}</div>`),
       row('Taille des items', '', choice('size', 'Taille des items', [['small', 'Petite'], ['medium', 'Moyenne'], ['large', 'Grande']])),
       row('Réduire les animations', '', toggle('calm', 'Réduire les animations')),
     ])}
@@ -711,11 +756,23 @@ function renderSettings() {
     ])}
   </div>`;
   applyVars(view);
+  view.querySelectorAll('.segmented').forEach(movePill);
 }
+
+// The window's title bar only knows light, dark and Windows' choice.
+const tellTheme = () => { const t = prefs.get('theme'); api.setTheme(['light', 'auto'].includes(t) ? t : 'dark'); };
 
 function setPref(key, value) {
   prefs.set(key, value);
-  if (key === 'theme') api.setTheme(value);
+  if (key === 'theme') {
+    tellTheme();
+    // A colour theme comes with its accent; another can be picked after.
+    const accent = THEMES.find(([v]) => v === value)[2];
+    if (accent) {
+      prefs.set('accent', accent);
+      document.querySelectorAll('[data-pref="accent"]').forEach((b) => b.setAttribute('aria-pressed', b.dataset.value === accent));
+    }
+  }
   if (key === 'sameCar') state.sameCar = value;
 }
 
@@ -808,7 +865,7 @@ const actions = {
       state.owned = state.target = state.paint = null;
       state.active = 'owned';
     });
-    await refreshStatus(); renderView();
+    await refreshStatus(); glide(renderView);
   },
   async revert(btn) {
     const row = btn.closest('.row-card');
@@ -843,6 +900,24 @@ const actions = {
     glide(renderView);
   },
   'ball-drop'() { state.ballPick = null; glide(renderView); },
+  async 'decal-pick'(btn) {
+    await withLoading(btn, async () => { state.decalPick = await api.pickDecal(null) || state.decalPick; });
+    glide(renderView);
+  },
+  'decal-drop'() { state.decalPick = null; glide(renderView); },
+  async 'decal-apply'(btn) {
+    const { bodyId, name } = state.decalPick;
+    const field = $('#decal-owned');
+    const wanted = norm(field.value.trim());
+    const owned = state.items.find((i) => i.Category === 'decal' && i.CompatibleBodyId === bodyId && norm(i.Product) === wanted);
+    if (!owned) { field.focus(); return toast('Choisis dans la liste un décal que tu possèdes sur cette voiture.', 'err'); }
+    await withLoading(btn, async () => {
+      await api.applyDecal(owned.ID);
+      state.decalPick = null;
+      toast(`« ${name} » s’affichera à la place de ${owned.Product}.`);
+    });
+    await refreshStatus(); glide(renderView);
+  },
   async 'ball-skin'(btn) {
     await withLoading(btn, async () => { const r = await api.applyBallSkin(); state.ballPick = state.ball = null; toast(`Texture « ${r.skin} » appliquée au ballon.`); });
     await refreshStatus(); glide(renderView);
@@ -917,12 +992,16 @@ document.addEventListener('click', (e) => {
   if (act && !act.disabled) return actions[act.dataset.act]?.(act);
   const cat = e.target.closest('[data-cat]');
   if (cat) {
+    const from = placeInMenu();
     state.view = 'catalog'; state.category = cat.dataset.cat; state.rarity = null;
-    $('#view').scrollTop = 0;
-    return glide(renderView);
+    return glide(() => { $('#view').scrollTop = 0; renderView(); }, placeInMenu() - from);
   }
   const view = e.target.closest('[data-view]');
-  if (view) { state.view = view.dataset.view; $('#view').scrollTop = 0; return glide(renderView); }
+  if (view) {
+    const from = placeInMenu();
+    state.view = view.dataset.view;
+    return glide(() => { $('#view').scrollTop = 0; renderView(); }, placeInMenu() - from);
+  }
   if (e.target.closest('#search-wrap')) return;
   const slot = e.target.closest('[data-slot]');
   if (slot) {
@@ -934,26 +1013,34 @@ document.addEventListener('click', (e) => {
   const sw = e.target.closest('button[data-paint]');
   if (sw) {
     state.paint = sw.dataset.paint === '' ? null : state.paints[Number(sw.dataset.paint)];
-    return renderComposer();
+    return glide(renderComposer);
   }
   const pref = e.target.closest('button[data-pref]');
   if (pref) {
-    return glide(() => {
+    const change = () => {
       setPref(pref.dataset.pref, pref.dataset.value);
       pref.parentElement.querySelectorAll('button').forEach((b) => b.setAttribute('aria-pressed', b === pref));
-    });
+      movePill(pref.parentElement);
+    };
+    if (pref.dataset.pref === 'theme') return reveal(change, e.clientX, e.clientY);
+    if (pref.dataset.pref === 'accent') return wave(change, pref, pref.dataset.rc);
+    return change();
   }
   const r = e.target.closest('[data-rarity]');
-  if (r) { state.rarity = r.dataset.rarity || null; return renderView(); }
+  if (r) { state.rarity = r.dataset.rarity || null; return glide(renderView); }
   const card = e.target.closest('.card[data-id]');
   if (card) pickItem(Number(card.dataset.id), card.dataset.paintName, card);
 });
 
 document.addEventListener('change', (e) => {
-  if (e.target.id === 'colour-select') { state.colour = e.target.value; renderView(); }
-  if (e.target.id === 'rarity-select') { state.rarity = e.target.value || null; renderView(); }
+  if (e.target.id === 'colour-select') { state.colour = e.target.value; glide(renderView); }
+  if (e.target.id === 'rarity-select') { state.rarity = e.target.value || null; glide(renderView); }
   if (e.target.dataset.pref) setPref(e.target.dataset.pref, e.target.checked);
-  if (e.target.id === 'same-car') { setPref('sameCar', e.target.checked); renderView(); }
+  if (e.target.id === 'same-car') { setPref('sameCar', e.target.checked); glide(renderView); }
+  if (e.target.id === 'decal-which') {
+    const kept = $('#decal-owned').value;
+    api.pickDecal(Number(e.target.value)).then((d) => { state.decalPick = d; renderView(); $('#decal-owned').value = kept; }).catch((x) => toast(String(x?.message || x), 'err'));
+  }
   if (e.target.id === 'bar-color') {
     const rgb = rgbOf(e.target.value);
     withLoading(e.target.parentElement, async () => { await api.applyGauge('', null, rgb); toast('Barre de boost à ta couleur.'); })
@@ -986,7 +1073,7 @@ document.addEventListener('input', (e) => { if (['title-custom', 'title-color'].
 let searchTimer;
 $('#search').addEventListener('input', (e) => {
   clearTimeout(searchTimer);
-  searchTimer = setTimeout(() => { state.query = e.target.value; state.view = 'catalog'; renderView(); }, 90);
+  searchTimer = setTimeout(() => { state.query = e.target.value; state.view = 'catalog'; glide(renderView); }, 90);
 });
 
 document.addEventListener('keydown', (e) => {
@@ -994,14 +1081,23 @@ document.addEventListener('keydown', (e) => {
   if (e.key.toLowerCase() === 'f' && !e.ctrlKey && !e.metaKey && e.target.matches?.('.card')) toggleFav($('.fav', e.target));
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); $('#search').focus(); $('#search').select(); }
   if (e.key === 'Escape' && !$('#modal-root').firstChild && (state.owned || state.target)) {
-    state.owned = state.target = state.paint = null; state.active = 'owned'; renderView();
+    state.owned = state.target = state.paint = null; state.active = 'owned'; glide(renderView);
   }
 });
+
+// The app opens once: the menu falls into place line by line.
+function intro() {
+  if (calm()) return;
+  const app = $('.app');
+  document.querySelectorAll('.sidebar .nav-item').forEach((el, i) => el.style.setProperty('--i', i));
+  app.classList.add('intro');
+  setTimeout(() => app.classList.remove('intro'), 1500);
+}
 
 // ------------------------------------------------------------------ boot --
 async function boot() {
   hydrateIcons();
-  api.setTheme(prefs.get('theme'));
+  tellTheme();
   const [items, status, presets, paints] = await Promise.all([api.listItems(), api.getStatus(), api.listPresets(), api.listPaints()]);
   state.paints = paints;
   state.items = items.map((i) => ({ ...i, _key: norm(`${i.Product} ${i.CompatibleBodyName || ''} ${i.AssetPackage}`) }));
@@ -1015,6 +1111,7 @@ async function boot() {
   renderGameCard();
   renderBanners();
   renderView();
+  intro();
   if (isMock) demoFromUrl();
   // The game can be started or closed at any time; keep the lock state fresh.
   setInterval(async () => {

@@ -473,3 +473,78 @@ fn swaps_are_made_again_after_a_game_update() {
     m.restore_all(false).unwrap();
     assert_eq!(fs::read(cooked.join(files[0])).unwrap(), newer, "back to the updated file, not the old one");
 }
+
+/// A custom decal over a decal of the same car: shown under its name, undone,
+/// made again after an update. Needs an Octane decal and the one it replaces.
+#[test]
+fn custom_decal_applies_and_restores() {
+    let Some(dir) = std::env::var_os("WRAP_SAMPLE_DIR").map(std::path::PathBuf::from) else { return };
+    let files = ["skin_octane_badbeats_SF.upk", "skin_octane_cheesy_SF.upk", "Body_Octane_SF.upk"];
+    if files.iter().any(|f| !dir.join(f).is_file()) {
+        eprintln!("{files:?} not all in WRAP_SAMPLE_DIR: skipped");
+        return;
+    }
+    let tmp = tempfile::tempdir().unwrap();
+    let cooked = tmp.path().join("rocketleague/TAGame/CookedPCConsole");
+    fs::create_dir_all(&cooked).unwrap();
+    for f in ["TAGame.upk", "Engine.upk"] {
+        fs::write(cooked.join(f), b"x").unwrap();
+    }
+    for f in files {
+        fs::copy(dir.join(f), cooked.join(f)).unwrap();
+    }
+    let before = snapshot(&cooked);
+    let png = |rgb: [u8; 3]| wrap_core::thumbs::encode_png(&wrap_core::thumbs::Image { width: 256, height: 256, rgba: [rgb[0], rgb[1], rgb[2], 255].repeat(256 * 256) }).unwrap();
+    let folder = tmp.path().join("decal");
+    fs::create_dir(&folder).unwrap();
+    fs::write(folder.join("d.png"), png([255, 90, 150])).unwrap();
+    fs::write(folder.join("m.png"), png([0, 255, 0])).unwrap();
+    fs::write(folder.join("x.json"), r#"{"Test": {"BodyID": 23, "SkinID": 8945, "Body": {"Diffuse": "d.png", "1_Diffuse_Skin": "d.png", "2_Diffuse_Skin_Mask": "m.png"}}}"#).unwrap();
+    let (decal, _) = wrap_core::decal::CustomDecal::load(&folder.join("x.json"), 0).unwrap();
+
+    let keys = KeyRing::load(wrap_core::BUNDLED_KEYS, wrap_core::BUNDLED_KEYS_MAP);
+    let items = wrap_core::load_items(wrap_core::BUNDLED_ITEMS).unwrap();
+    let cheesy = items.iter().find(|i| i.asset_package == "skin_octane_cheesy").unwrap().id;
+    let affluenter = items.iter().find(|i| i.asset_package == "Skin_bartees").unwrap().id;
+    let mut m = Manager::open(tmp.path().join("data"), items, keys.clone()).unwrap();
+    m.set_game_path(&cooked).unwrap();
+    let car = m.car(23).unwrap();
+    assert!(car.shown.iter().map(|s| s[1]).sum::<u32>() < car.indices.len() as u32, "the chassis is not covered");
+
+    assert!(m.apply_decal(affluenter, &decal, false).is_err(), "not a decal of this car");
+    let check = |file: &str, object: &str| {
+        let pkg = Package::open(&fs::read(cooked.join(file)).unwrap(), file, &keys).unwrap();
+        let asset = pkg.exports.iter().find(|e| pkg.class_of(e) == "ProductAsset_Skin_TA" && pkg.name(e.name).eq_ignore_ascii_case(object)).expect("answers to the owned name");
+        let int = |d: &[u8], at: usize| i32::from_le_bytes(d[at..at + 4].try_into().unwrap());
+        let skin = props::read(&pkg, &asset.data).unwrap().into_iter().find(|p| p.path == "Skin").unwrap();
+        let mic = &pkg.exports[int(&asset.data, skin.at) as usize - 1];
+        let all = props::read(&pkg, &mic.data).unwrap();
+        for (param, rgb) in [("Diffuse", [255u8, 90, 150]), ("1_Diffuse_Skin", [255, 90, 150]), ("2_Diffuse_Skin_Mask", [0, 255, 0])] {
+            let name = all.iter().find(|p| p.path.starts_with("TextureParameterValues") && p.name == "ParameterName" && pkg.name(int(&mic.data, p.at)) == param).unwrap();
+            let value = all.iter().find(|p| p.path == name.path.replace("ParameterName", "ParameterValue")).unwrap();
+            let img = wrap_core::thumbs::texture_image(&pkg, &pkg.exports[int(&mic.data, value.at) as usize - 1], 4096).unwrap();
+            assert_eq!((img.width, img.height), (256, 256));
+            assert!((0..3).all(|c| img.rgba[c].abs_diff(rgb[c]) < 9), "{param}: {:?}", &img.rgba[..4]);
+        }
+    };
+    m.apply_decal(cheesy, &decal, false).unwrap();
+    check("skin_octane_cheesy_SF.upk", "skin_octane_cheesy");
+    let s = &m.status(false).swaps[0];
+    assert_eq!((s.skin.as_deref(), s.outdated), (Some("Test"), false));
+    let applied = snapshot(&cooked);
+
+    let mut newer = fs::read(dir.join(files[1])).unwrap();
+    newer.push(0);
+    fs::write(cooked.join(files[1]), &newer).unwrap();
+    assert_eq!(m.redo_swaps(false).unwrap(), (1, vec![]));
+    assert_eq!(snapshot(&cooked), applied);
+    m.restore_all(false).unwrap();
+    fs::copy(dir.join(files[1]), cooked.join(files[1])).unwrap();
+    assert_eq!(snapshot(&cooked), before);
+
+    // On the very decal it is built on.
+    m.apply_decal(8945, &decal, false).unwrap();
+    check("skin_octane_badbeats_SF.upk", "skin_octane_badbeats");
+    m.restore_all(false).unwrap();
+    assert_eq!(snapshot(&cooked), before, "byte-for-byte original after restore");
+}

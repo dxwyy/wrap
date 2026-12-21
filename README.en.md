@@ -19,6 +19,7 @@ Wrap is open source, updates itself from this repository (its **only network con
 - **Painted versions**: each item's official painted version is in the list as an item of its own (the Classic trail in Black, a wheel in Titanium White…). Wrap applies the rules and colours the game sets for that item. Any custom colour works too, and items without a painted version, such as Gold Rush ("Alpha Boost"), are recoloured directly. The inventory paint of your own item no longer bleeds onto the item shown in its place.
 - **Ball texture**: put your own picture on the standard ball, as a PNG or from the `item.json` of a texture pack made for BakkesMod. The picture is stored whole in the ball's package; the game's shared texture cache is never changed.
 - **3D ball preview**: your texture on the ball's own shape, read from your game, before you apply it.
+- **Custom decal**: import a decal in the AlphaConsole / BakkesMod format (a `.json` file and its pictures), see it in 3D on the car, then show it in place of a decal you own. Only the `Body` part is used.
 - **Redo my swaps**: after a game update, one click applies all your swaps again on the new files.
 - **Favourites**, and **presets shared as a code** to paste in a message.
 - **Boost gauge**: put your picture (PNG, JPG or WebP) behind the boost number, and the bar in the colour of your choice. Only pictures change in the HUD's file.

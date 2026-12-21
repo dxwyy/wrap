@@ -85,13 +85,13 @@ fn put_rgb(d: &mut [u8], o: usize, c: Rgb) {
 }
 
 /// Package being edited, with helpers to read and write tagged properties.
-struct Doc {
-    pkg: EditPackage,
-    names: Package,
+pub(crate) struct Doc {
+    pub(crate) pkg: EditPackage,
+    pub(crate) names: Package,
 }
 
 impl Doc {
-    fn open(file: &[u8], package: &str, keys: &KeyRing) -> Result<Self> {
+    pub(crate) fn open(file: &[u8], package: &str, keys: &KeyRing) -> Result<Self> {
         let first = keys.for_package(&file_stem(package));
         let pkg = first
             .and_then(|k| EditPackage::open(file, &[k]).ok())
@@ -107,7 +107,7 @@ impl Doc {
         self.names.names = self.pkg.names.iter().map(|n| n.text.clone()).collect();
     }
 
-    fn name(&mut self, text: &str) -> i32 {
+    pub(crate) fn name(&mut self, text: &str) -> i32 {
         let before = self.pkg.names.len();
         let i = self.pkg.name_index(text);
         if self.pkg.names.len() != before {
@@ -116,7 +116,7 @@ impl Doc {
         i
     }
 
-    fn class(&self, i: usize) -> String {
+    pub(crate) fn class(&self, i: usize) -> String {
         self.pkg.object_name(self.pkg.exports[i].class)
     }
 
@@ -124,7 +124,7 @@ impl Doc {
         props::read(&self.names, &self.pkg.exports[i].data).unwrap_or_default()
     }
 
-    fn data(&self, i: usize) -> &[u8] {
+    pub(crate) fn data(&self, i: usize) -> &[u8] {
         &self.pkg.exports[i].data
     }
 
@@ -134,6 +134,11 @@ impl Doc {
 
     fn find(&self, i: usize, path: &str) -> Option<Prop> {
         self.props(i).into_iter().find(|p| p.path == path)
+    }
+
+    /// The object a property points to.
+    pub(crate) fn get_ref(&self, i: usize, path: &str) -> Option<i32> {
+        self.find(i, path).filter(|p| p.size == 4).map(|p| i32_at(self.data(i), p.at))
     }
 
     fn get_name(&self, i: usize, path: &str) -> Option<String> {
@@ -250,6 +255,40 @@ impl Doc {
         new.extend_from_slice(&1i32.to_le_bytes());
         new.extend(element);
         self.data_mut(i).splice(start..start, new);
+        true
+    }
+
+    /// Points a texture parameter of a material instance at `texture`,
+    /// adding the parameter when the instance does not set it yet.
+    pub(crate) fn set_texture_param(&mut self, i: usize, param: &str, texture: i32) -> bool {
+        const LIST: &str = "TextureParameterValues";
+        let props = self.props(i);
+        for p in props.iter().filter(|p| p.path.starts_with(LIST) && p.name == "ParameterName") {
+            if self.names.name(i32_at(self.data(i), p.at)).eq_ignore_ascii_case(param) {
+                let path = p.path.replace(".ParameterName", ".ParameterValue");
+                let Some(at) = props.iter().find(|q| q.path == path && q.size == 4).map(|q| q.at) else { return false };
+                put_i32(self.data_mut(i), at, texture);
+                return true;
+            }
+        }
+        let Some((at, size)) = props.iter().find(|p| p.path == LIST && p.inner == "structs").map(|a| (a.at, a.size)) else { return false };
+        let mut e = Vec::new();
+        self.tag(&mut e, "ParameterName", "NameProperty", 8, None);
+        for v in [self.name(param), 0] {
+            e.extend_from_slice(&v.to_le_bytes());
+        }
+        self.tag(&mut e, "ParameterValue", "ObjectProperty", 4, None);
+        e.extend_from_slice(&texture.to_le_bytes());
+        self.tag(&mut e, "ExpressionGUID", "StructProperty", 16, Some("Guid"));
+        e.extend_from_slice(&[0u8; 16]);
+        for v in [self.name("None"), 0] {
+            e.extend_from_slice(&v.to_le_bytes());
+        }
+        let n = i32_at(self.data(i), at);
+        let d = self.data_mut(i);
+        put_i32(d, at, n + 1);
+        put_i32(d, at - 8, (size + e.len()) as i32);
+        d.splice(at + size..at + size, e);
         true
     }
 

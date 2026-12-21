@@ -3,6 +3,7 @@
 //! backups, and the checks that run before anything is written.
 
 use crate::backup::BackupStore;
+use crate::decal::CustomDecal;
 use crate::detect::{self, Source};
 use crate::guard::GameDir;
 use crate::presets::{Preset, PresetStore, PresetSwap};
@@ -315,7 +316,7 @@ impl Manager {
                     paint: r.paint.clone(),
                     skin: r.skin.clone(),
                     state: self.file_state_seen(r),
-                    outdated: !r.sound && r.owned_id >= 0 && r.owned_id != r.target_id,
+                    outdated: !r.sound && r.owned_id >= 0 && r.skin.is_none() && r.owned_id != r.target_id,
                 })
             })
             .collect();
@@ -353,16 +354,47 @@ impl Manager {
     /// `game_running` comes from the caller so the rule can be tested
     /// without a real game.
     pub fn apply(&mut self, owned_id: i64, target_id: Option<i64>, paint: Option<Paint>, game_running: bool) -> Result<SwapRecord> {
+        self.apply_item(owned_id, target_id, paint, None, game_running)
+    }
+
+    /// Shows a custom decal in place of the decal `owned_id`, which must be
+    /// one of the same car. Shown only on this PC.
+    pub fn apply_decal(&mut self, owned_id: i64, decal: &CustomDecal, game_running: bool) -> Result<SwapRecord> {
+        let owned = self.item(owned_id)?;
+        if owned.category != "decal" || owned.compatible_body_id != Some(decal.body_id) {
+            return Err(Error::msg("Choisis un décal de la même voiture que le tien."));
+        }
+        if self.item(decal.skin_id).is_err() {
+            return Err(Error::msg(format!("Ce décal s'appuie sur un décal du jeu que Wrap ne connaît pas (n° {}).", decal.skin_id)));
+        }
+        let rec = self.apply_item(owned_id, Some(decal.skin_id), None, Some(decal), game_running)?;
+        decal.save(&self.decal_copy(owned_id))?;
+        Ok(rec)
+    }
+
+    fn decal_copy(&self, owned_id: i64) -> PathBuf {
+        self.data_dir.join("pictures").join(format!("decal-{owned_id}"))
+    }
+
+    /// The shape of a car, to show a decal on it.
+    pub fn car(&self, body_id: i64) -> Result<crate::mesh::Mesh> {
+        let game = self.game()?;
+        let missing = || Error::msg("Voiture introuvable dans le jeu.");
+        let file = game.find_package(&self.item(body_id)?.asset_package).ok_or_else(missing)?;
+        crate::mesh::car(&Package::open(&game.read_file(&file)?, &file, &self.keys)?).ok_or_else(missing)
+    }
+
+    fn apply_item(&mut self, owned_id: i64, target_id: Option<i64>, paint: Option<Paint>, decal: Option<&CustomDecal>, game_running: bool) -> Result<SwapRecord> {
         if game_running {
             return Err(Error::GameRunning);
         }
         let owned = self.item(owned_id)?.clone();
         let target = match target_id {
             Some(t) if t != owned_id => Some(self.item(t)?.clone()),
-            Some(_) if paint.is_none() => return Err(Error::msg("Choisis deux items différents.")),
+            Some(_) if paint.is_none() && decal.is_none() => return Err(Error::msg("Choisis deux items différents.")),
             _ => None,
         };
-        if target.is_none() && paint.is_none() {
+        if target.is_none() && paint.is_none() && decal.is_none() {
             return Err(Error::msg("Choisis un item à voir à la place, ou une peinture."));
         }
         if owned.category == crate::PAINT_ONLY && target.is_some() {
@@ -407,7 +439,7 @@ impl Manager {
 
         let fresh_backup = self.backups.entry(&owned_file).is_none();
         self.backups.ensure(&game, &owned_file)?;
-        let built = self.build_output(&game, &owned, target.as_ref(), donor_file.as_deref(), &owned_file, paint.as_ref());
+        let built = self.build_output(&game, &owned, target.as_ref(), donor_file.as_deref(), &owned_file, paint.as_ref(), decal);
         let out = match built {
             Ok(out) => out,
             Err(e) => {
@@ -418,15 +450,17 @@ impl Manager {
                 return Err(e);
             }
         };
-        self.write_swap(&game, owned_id, target.as_ref().map_or(owned_id, |t| t.id), paint, None, owned_file, &out)
+        self.write_swap(&game, owned_id, target.as_ref().map_or(owned_id, |t| t.id), paint, decal.map(|d| d.name.clone()), owned_file, &out)
     }
 
-    fn build_output(&self, game: &GameDir, owned: &Item, target: Option<&Item>, donor_file: Option<&str>, owned_file: &str, paint: Option<&Paint>) -> Result<Vec<u8>> {
+    #[allow(clippy::too_many_arguments)]
+    fn build_output(&self, game: &GameDir, owned: &Item, target: Option<&Item>, donor_file: Option<&str>, owned_file: &str, paint: Option<&Paint>, decal: Option<&CustomDecal>) -> Result<Vec<u8>> {
         let owned_bytes = self.backups.original(owned_file)?;
-        // Paint first, while the package still has its own names.
-        let painted = |bytes: Vec<u8>, file: &str, item: &Item| match paint {
-            Some(p) => self.paint(&bytes, file, item, p),
-            None => Ok(bytes),
+        // Paint or pictures first, while the package still has its own names.
+        let painted = |bytes: Vec<u8>, file: &str, item: &Item| match (decal, paint) {
+            (Some(d), _) => d.apply(&bytes, file, item.object_name.as_deref().unwrap_or(&item.asset_package), &self.keys),
+            (None, Some(p)) => self.paint(&bytes, file, item, p),
+            (None, None) => Ok(bytes),
         };
         // The game paints the item with the owned item's inventory paint
         // (a Lunation in Orange would turn its Affluenter orange): cut that
@@ -748,6 +782,10 @@ impl Manager {
                     _ => self.apply_gauge(png.as_deref().filter(|_| !bare), &label, r.paint.as_ref().map(|p| p.rgb), false)?,
                 };
                 Ok(())
+            }
+            _ if r.skin.is_some() => {
+                let (decal, _) = CustomDecal::load(&self.decal_copy(r.owned_id).join("decal.json"), 0)?;
+                self.apply_decal(r.owned_id, &decal, false).map(|_| ())
             }
             _ => self.apply(r.owned_id, Some(r.target_id), r.paint.clone(), false).map(|_| ()),
         }

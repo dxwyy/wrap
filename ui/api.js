@@ -19,6 +19,9 @@ const real = {
   pickBallSkin: () => call('pick_ball_skin'),
   applyBallSkin: () => call('apply_ball_skin'),
   ballModel: () => call('ball_model'),
+  pickDecal: (which) => call('pick_decal', { which }),
+  applyDecal: (ownedId) => call('apply_decal', { ownedId }),
+  carModel: (bodyId) => call('car_model', { bodyId }),
   redoSwaps: () => call('redo_swaps'),
   presetCode: (presetId) => call('preset_code', { presetId }),
   importCode: (code) => call('import_code', { code }),
@@ -110,15 +113,15 @@ function swapRecord(o, t, at = Date.now()) {
 }
 
 // Stand-ins for the ball read from the game: a sphere, and a striped picture.
-function demoSphere(n = 32) {
+function demoSphere(n = 32, [sx, sy, sz] = [1, 1, 1]) {
   const [positions, uvs, indices] = [[], [], []];
   for (let i = 0; i <= n; i++) for (let j = 0; j <= n; j++) {
     const [a, b] = [(i / n) * Math.PI, (j / n) * 2 * Math.PI];
-    positions.push(Math.sin(a) * Math.cos(b), Math.sin(a) * Math.sin(b), Math.cos(a));
+    positions.push(sx * Math.sin(a) * Math.cos(b), sy * Math.sin(a) * Math.sin(b), sz * Math.cos(a));
     uvs.push(j / n, i / n);
     if (i < n && j < n) { const k = i * (n + 1) + j; indices.push(k, k + n + 1, k + 1, k + 1, k + n + 1, k + n + 2); }
   }
-  return { positions, normals: positions, uvs, indices };
+  return { positions, normals: positions, uvs, indices, shown: [[0, indices.length]] };
 }
 
 function demoBall(a, b) {
@@ -151,6 +154,22 @@ const mockApi = {
   },
   async pickBallSkin() { await wait(200); return { name: 'udg', picture: demoBall('#ff4d6d', '#1c1c1e') }; },
   async ballModel() { await wait(150); return { mesh: demoSphere(), picture: demoBall('#d8d8dc', '#8e8e93') }; },
+  async pickDecal(which) {
+    await wait(200);
+    const names = ['Blossom', 'Blossom nuit'];
+    return { name: names[which || 0], names, which: which || 0, bodyId: 23, skinId: 8945, picture: which ? demoBall('#5b6cff', '#101018') : demoBall('#ff5a96', '#101014') };
+  },
+  async carModel() { await wait(200); return demoSphere(24, [1, 0.62, 0.4]); },
+  async applyDecal(ownedId) {
+    ensureGame();
+    await wait(700);
+    const list = await items();
+    const o = list.find((i) => i.ID === ownedId);
+    mock.status.swaps = mock.status.swaps.filter((s) => s.owned.ID !== ownedId);
+    const rec = { ...swapRecord(o, list.find((i) => i.ID === 8945)), skin: 'Blossom' };
+    mock.status.swaps.unshift(rec);
+    return rec;
+  },
   async redoSwaps() {
     ensureGame();
     await wait(900);

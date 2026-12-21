@@ -310,6 +310,73 @@ pub fn replace_texture(file: &[u8], package: &str, export: &str, img: &Image, ke
     Ok(bytes)
 }
 
+/// A picture resized without losing detail on the way down.
+pub(crate) fn fit(img: &Image, w: u32, h: u32) -> Image {
+    let mut img = img.clone();
+    while img.width / 2 >= w && img.height / 2 >= h && (img.width > w || img.height > h) {
+        img = half(&img);
+    }
+    resize(&img, w, h)
+}
+
+/// Data of a new DXT5 texture showing `img`, every mip level inline, made on
+/// the model of another texture's data. `none` and `dxt5` are the package's
+/// numbers for those names. `None` when the model is not understood.
+pub(crate) fn new_texture(names: &[String], model: &[u8], img: &Image, none: i32, dxt5: i32) -> Option<Vec<u8>> {
+    let mut d = model.to_vec();
+    let (tags, end) = tags(names, &d)?;
+    let levels = img.width.max(img.height).ilog2() as i32 + 1;
+    let mut sized = 0;
+    for t in &tags {
+        match (t.name.as_str(), t.ty.as_str()) {
+            ("SizeX" | "SizeY", "IntProperty") => {
+                put_i32(&mut d, t.at, if t.name == "SizeX" { img.width } else { img.height } as i32);
+                sized += 1;
+            }
+            ("OriginalSizeX", "IntProperty") => put_i32(&mut d, t.at, img.width as i32),
+            ("OriginalSizeY", "IntProperty") => put_i32(&mut d, t.at, img.height as i32),
+            ("MipTailBaseIdx", "IntProperty") => put_i32(&mut d, t.at, levels - 1),
+            ("FirstResourceMemMip", "IntProperty") => put_i32(&mut d, t.at, 0),
+            ("TextureFileCacheName", "NameProperty") | ("Format", "ByteProperty") => {
+                put_i32(&mut d, t.at, if t.name == "Format" { dxt5 } else { none });
+                put_i32(&mut d, t.at + 4, 0);
+                sized += (t.name == "Format") as i32;
+            }
+            _ => {}
+        }
+    }
+    // Source art (empty) then the model's mips, stepped over to find what follows.
+    if sized != 3 || i32_at(&d, end + 8)? != 0 {
+        return None;
+    }
+    let mut p = end + 16;
+    for _ in 0..usize::try_from(i32_at(&d, end + 12)?).ok().filter(|n| (1..=16).contains(n))? {
+        let separate = i32_at(&d, p)? as u32 & BULK_SEPARATE_FILE != 0;
+        p += if separate { 20 } else { 12 + usize::try_from(i32_at(&d, p + 8)?).ok()? } + 8;
+    }
+    let tail = d.get(p..)?.to_vec();
+    d.truncate(end + 12);
+    d.extend_from_slice(&levels.to_le_bytes());
+    let mut level = img.clone();
+    for k in 0..levels as u32 {
+        // The smallest levels are stored as one 4×4 block.
+        let (w, h) = ((img.width >> k).max(4), (img.height >> k).max(4));
+        if k > 0 {
+            level = half(&level);
+        }
+        let data = encode(&resize(&level, w, h), Format::Dxt5);
+        for v in [BULK_INLINE as i32, data.len() as i32, data.len() as i32] {
+            d.extend_from_slice(&v.to_le_bytes());
+        }
+        d.extend_from_slice(&data);
+        for v in [w as i32, h as i32] {
+            d.extend_from_slice(&v.to_le_bytes());
+        }
+    }
+    d.extend_from_slice(&tail);
+    Some(d)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

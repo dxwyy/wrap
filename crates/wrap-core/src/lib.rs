@@ -3,6 +3,7 @@
 //! network code. The Tauri app is a thin layer over [`manager::Manager`].
 
 pub mod backup;
+pub mod decal;
 pub mod detect;
 pub mod guard;
 pub mod manager;

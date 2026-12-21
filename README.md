@@ -19,6 +19,7 @@ Wrap est open source, se met à jour tout seul depuis ce dépôt (c'est sa **seu
 - **Versions peintes** : la version peinte officielle de chaque item est dans la liste, comme un item à part (la traînée Classic en noir, une jante en Blanc titane…). Wrap applique les règles et les couleurs que le jeu a prévues pour cet item. Une couleur libre est aussi possible, et les items sans version peinte, comme l'Alpha Boost, sont recolorés directement. La peinture de ton propre item dans l'inventaire ne déteint plus sur l'item affiché à sa place.
 - **Texture de ballon** : mets ta propre image sur le ballon standard, en PNG ou depuis le `item.json` d'un pack de textures fait pour BakkesMod. L'image est rangée entière dans le fichier du ballon, et le cache de textures partagé du jeu n'est jamais modifié.
 - **Aperçu 3D du ballon** : ta texture sur la vraie forme du ballon, lue dans ton jeu, avant de l'appliquer.
+- **Décal perso** : importe un décal au format AlphaConsole / BakkesMod (un fichier `.json` et ses images), regarde-le en 3D sur la voiture, puis affiche-le à la place d'un décal que tu possèdes. Seule la partie `Body` est utilisée.
 - **Refaire mes swaps** : après une mise à jour du jeu, un clic réapplique tous tes swaps sur les nouveaux fichiers.
 - **Favoris**, et **presets partagés par un code** à coller dans un message.
 - **Jauge de boost** : mets ton image (PNG, JPG ou WebP) derrière le chiffre du boost, et la barre dans la couleur de ton choix. Seules des images changent dans le fichier du HUD.

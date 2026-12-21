@@ -12,6 +12,7 @@ use tauri::{Manager as _, State};
 use tauri_plugin_dialog::DialogExt;
 use wrap_core::manager::{GameInfo, Manager, Status, SwapRecord};
 use wrap_core::paint::Paint;
+use wrap_core::decal::CustomDecal;
 use wrap_core::presets::Preset;
 use wrap_core::upk::crypto::KeyRing;
 use wrap_core::Item;
@@ -23,6 +24,20 @@ struct App {
     sys: Mutex<System>,
     /// Ball picture chosen and shown, not applied yet: PNG and name.
     skin: Mutex<Option<(Vec<u8>, String)>>,
+    /// Same for a decal, with the file it was read from.
+    decal: Mutex<Option<(PathBuf, CustomDecal)>>,
+}
+
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct PickedDecal {
+    name: String,
+    /// Every decal of the file, and the one shown.
+    names: Vec<String>,
+    which: usize,
+    body_id: i64,
+    skin_id: i64,
+    picture: String,
 }
 
 #[derive(serde::Serialize)]
@@ -120,6 +135,39 @@ async fn apply_ball_skin(app: State<'_, App>) -> Res<SwapRecord> {
 async fn ball_model(app: State<'_, App>) -> Res<Ball> {
     let (mesh, png) = app.core().ball().map_err(err)?;
     Ok(Ball { mesh, picture: wrap_core::thumbs::data_url(&png) })
+}
+
+/// Reads a custom decal the user picks, or decal number `which` of the file
+/// picked before.
+#[tauri::command]
+async fn pick_decal(handle: tauri::AppHandle, app: State<'_, App>, which: Option<usize>) -> Res<Option<PickedDecal>> {
+    let known = app.decal.lock().unwrap().as_ref().map(|d| d.0.clone()).filter(|_| which.is_some());
+    let path = match known {
+        Some(path) => path,
+        None => match handle.dialog().file().set_title("Décal perso (le fichier .json)").add_filter("Décal (.json)", &["json"]).blocking_pick_file() {
+            Some(src) => src.into_path().map_err(err)?,
+            None => return Ok(None),
+        },
+    };
+    let which = which.unwrap_or(0);
+    let (decal, names) = CustomDecal::load(&path, which).map_err(err)?;
+    let small = decal.picture().and_then(|img| wrap_core::texture::preview_png(&img)).map_err(err)?;
+    let picked = PickedDecal { name: decal.name.clone(), names, which, body_id: decal.body_id, skin_id: decal.skin_id, picture: wrap_core::thumbs::data_url(&small) };
+    *app.decal.lock().unwrap() = Some((path, decal));
+    Ok(Some(picked))
+}
+
+/// Shows the decal just picked in place of the decal `owned_id`.
+#[tauri::command]
+async fn apply_decal(app: State<'_, App>, owned_id: i64) -> Res<SwapRecord> {
+    let decal = app.decal.lock().unwrap().as_ref().map(|d| d.1.clone()).ok_or("Choisis d'abord un décal.")?;
+    app.core().apply_decal(owned_id, &decal, false).map_err(err)
+}
+
+/// Shape of a car, read from the user's game.
+#[tauri::command]
+async fn car_model(app: State<'_, App>, body_id: i64) -> Res<wrap_core::mesh::Mesh> {
+    app.core().car(body_id).map_err(err)
 }
 
 /// Makes every swap again. Returns how many worked and what failed.
@@ -287,7 +335,7 @@ fn main() {
             let _ = core.ensure_game();
             let sys = System::new().map_err(|e| format!("process list: {e}"))?;
             app.manage(update::Notice::default());
-            app.manage(App { core: Mutex::new(core), sys: Mutex::new(sys), skin: Mutex::default() });
+            app.manage(App { core: Mutex::new(core), sys: Mutex::new(sys), skin: Mutex::default(), decal: Mutex::default() });
             update::start(app.handle().clone());
             Ok(())
         })
@@ -300,6 +348,9 @@ fn main() {
             pick_ball_skin,
             apply_ball_skin,
             ball_model,
+            pick_decal,
+            apply_decal,
+            car_model,
             redo_swaps,
             preset_code,
             import_code,

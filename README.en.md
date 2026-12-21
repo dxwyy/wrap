@@ -79,7 +79,7 @@ Get-FileHash .\Wrap_0.1.0_x64-setup.exe -Algorithm SHA256
 To check the file was built by this repository (needs the [GitHub CLI](https://cli.github.com)):
 
 ```bash
-gh attestation verify Wrap_0.1.0_x64-setup.exe -R freezepoulet/wrap
+gh attestation verify Wrap_0.1.0_x64-setup.exe -R dxwyy/wrap
 ```
 
 ## Build it yourself

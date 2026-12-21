@@ -77,7 +77,7 @@ Get-FileHash .\Wrap_0.1.0_x64-setup.exe -Algorithm SHA256
 Pour vérifier que le fichier a été compilé par ce dépôt (nécessite la [CLI GitHub](https://cli.github.com)) :
 
 ```bash
-gh attestation verify Wrap_0.1.0_x64-setup.exe -R freezepoulet/wrap
+gh attestation verify Wrap_0.1.0_x64-setup.exe -R dxwyy/wrap
 ```
 
 ## Compiler soi-même

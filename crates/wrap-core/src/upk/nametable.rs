@@ -54,7 +54,9 @@ fn patch_export_serial_offsets(export_bytes: &mut [u8], threshold: i64, delta: i
                     .copy_from_slice(&new_val.to_le_bytes());
             }
         }
-        pos += 72;
+        // Each entry ends with a variable list of net object counts.
+        let net_objects = i32_at(export_bytes, pos + 48).unwrap_or(0).max(0) as usize;
+        pos += 72 + 4 * net_objects;
     }
 }
 
@@ -84,7 +86,6 @@ fn patch_chunk_table_uncompressed_offsets(beyond: &mut [u8], threshold: i64, del
 }
 
 struct NameSlotInfo {
-    fstr_len_raw: i32,
     name: String,
 }
 
@@ -113,7 +114,6 @@ fn parse_name_slots(data: &[u8], name_offset: i32, name_count: i32) -> Result<Ve
         let flags_off = pos + 4 + capacity;
         if flags_off + 8 > data.len() { return Err("name entry flags overrun".into()); }
         slots.push(NameSlotInfo {
-            fstr_len_raw: fstr_len,
             name,
         });
         pos += 4 + capacity + 8;
@@ -121,48 +121,8 @@ fn parse_name_slots(data: &[u8], name_offset: i32, name_count: i32) -> Result<Ve
     Ok(slots)
 }
 
-fn is_unsafe_compensation_name(name: &str) -> bool {
-    let lower = name.to_ascii_lowercase();
-    (lower.starts_with("textures") && (lower.len() == 8 || lower[8..].chars().all(|c| c.is_ascii_digit())))
-        || lower.ends_with(".tfc")
-        || lower.contains("tfc")
-        || lower.starts_with("thumbnail")
-        || matches!(
-            lower.as_str(),
-            "none"
-                | "core"
-                | "engine"
-                | "tagame"
-                | "package"
-                | "object"
-                | "class"
-                | "component"
-                | "group"
-                | "model"
-                | "polys"
-        )
-}
-
-fn is_preferred_compensation_name(name: &str) -> bool {
-    name.starts_with("WheelAttachments_Scene")
-        || name.starts_with("Side_BPW")
-        || name.starts_with("Default__")
-        || name == "bRenderOnce"
-        || name == "NeverStream"
-        || name == "FunctionExpressions"
-        || name == "CompressionNone"
-        || name == "MipGenSettings"
-        || name == "TextureMipGenSettings"
-        || name.starts_with("bHas")
-        || name.starts_with("bAuto")
-        || name.starts_with("bPrecomputed")
-        || name.starts_with("bUsed")
-        || name.starts_with("bPerPixel")
-        || name.starts_with("Include")
-        || name.starts_with("SourceArt")
-        || name.starts_with("Tire_")
-}
-
+/// Renames names of a decrypted header. Only the names in `pairs` change:
+/// when their length differs the tables move, and the offsets with them.
 pub fn apply_header_renames(
     header: Vec<u8>,
     import_off: usize,
@@ -187,59 +147,6 @@ pub fn apply_header_renames(
     let cur_export = export_off;
     let cur_depends = depends_off;
     let cur_base_depends = base_depends_offset as i64;
-
-    let mut effective_pairs = pairs.to_vec();
-    if let Ok(slots) = parse_name_slots(&cur, 0, name_count) {
-        let mut net_delta: i64 = 0;
-        let mut matched_slot_indices = std::collections::HashSet::new();
-
-        // Calculate net delta per matched slot (each slot is renamed at most once by the first matching pair)
-        for (i, slot) in slots.iter().enumerate() {
-            if let Some((_, new_str)) = pairs.iter().find(|(old_str, _)| slot.name.eq_ignore_ascii_case(old_str)) {
-                matched_slot_indices.insert(i);
-                let diff = (new_str.len() as i64) - (slot.name.len() as i64);
-                net_delta += diff;
-            }
-        }
-
-        if net_delta != 0 {
-            let mut used_names = std::collections::HashSet::new();
-            let mut pos = import_off;
-            while pos + 28 <= export_off && pos + 28 <= cur.len() {
-                if let Ok(pkg) = i32_at(&cur, pos) { used_names.insert(pkg as usize); }
-                if let Ok(cls) = i32_at(&cur, pos + 8) { used_names.insert(cls as usize); }
-                if let Ok(obj) = i32_at(&cur, pos + 20) { used_names.insert(obj as usize); }
-                pos += 28;
-            }
-            let mut pos = export_off;
-            while pos + 72 <= depends_off && pos + 72 <= cur.len() {
-                if let Ok(obj) = i32_at(&cur, pos + 12) { used_names.insert(obj as usize); }
-                pos += 72;
-            }
-
-            let min_len_needed = if net_delta > 0 { (net_delta as usize) + 4 } else { 0 };
-            let is_eligible = |(i, s): &(usize, &NameSlotInfo)| -> bool {
-                !matched_slot_indices.contains(i)
-                    && !used_names.contains(i)
-                    && !is_unsafe_compensation_name(&s.name)
-                    && s.fstr_len_raw > 0
-                    && s.name.len() > min_len_needed
-            };
-
-            let candidate = slots.iter().enumerate().rev()
-                .find(|item| is_eligible(item) && is_preferred_compensation_name(&item.1.name))
-                .or_else(|| slots.iter().enumerate().rev().find(is_eligible));
-
-            if let Some((_, slot)) = candidate {
-                let comp_new_str = if net_delta > 0 {
-                    slot.name[..slot.name.len() - (net_delta as usize)].to_string()
-                } else {
-                    format!("{}{}", slot.name, "X".repeat((-net_delta) as usize))
-                };
-                effective_pairs.push((slot.name.clone(), comp_new_str));
-            }
-        }
-    }
 
     if cur_import > cur.len()
         || cur_export > cur.len()
@@ -278,7 +185,7 @@ pub fn apply_header_renames(
         let Ok(flags) = u64_at(old_name_table, end - 8) else { break; };
 
         // Check if this slot should be renamed
-        if let Some((_, new_str)) = effective_pairs.iter().find(|(old_str, _)| slot.name.eq_ignore_ascii_case(old_str)) {
+        if let Some((_, new_str)) = pairs.iter().find(|(old_str, _)| slot.name.eq_ignore_ascii_case(old_str)) {
             new_name_table.extend_from_slice(&serialize_name_entry(new_str, flags));
         } else {
             new_name_table.extend_from_slice(&old_name_table[pos..end]);

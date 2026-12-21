@@ -267,7 +267,7 @@ pub fn build_swapped_package(
     let new_len = header.len().div_ceil(16) * 16;
     let new_len = new_len.max(block.aligned_len);
     let growth = new_len as i64 - block.aligned_len as i64;
-    if growth > dm.garbage_size as i64 {
+    if growth.max(header_delta as i64) > dm.garbage_size as i64 {
         return Err(Error::msg(format!("header grew by {growth} bytes but only {} bytes of padding are free", dm.garbage_size)));
     }
     if let Some(guid) = engine_guid {
@@ -288,21 +288,18 @@ pub fn build_swapped_package(
         out.drain(gap..gap + trim);
     }
 
-    if header_delta != 0 || growth != 0 {
+    // The data stays where it was in the file: what the tables gain, the
+    // padding loses, and the total header size does not change.
+    if header_delta != 0 {
         let o = parser::find_summary_offsets(&out).map_err(|e| Error::msg(e.to_string()))?;
-        if header_delta != 0 {
-            patch_i32(&mut out, o.total_header_size_offset, ds.total_header_size + header_delta);
-            patch_i32(&mut out, o.import_offset_offset, ds.import_offset + header_delta);
-            patch_i32(&mut out, o.export_offset_offset, ds.export_offset + header_delta);
-            patch_i32(&mut out, o.depends_offset_offset, ds.depends_offset + header_delta);
-            if ds.import_export_guids_offset > 0 {
-                patch_i32(&mut out, o.import_export_guids_offset_offset, ds.import_export_guids_offset + header_delta);
-            }
-            patch_i32(&mut out, dm.meta_file_offset + 4, dm.compressed_chunks_offset + header_delta);
+        patch_i32(&mut out, o.import_offset_offset, ds.import_offset + header_delta);
+        patch_i32(&mut out, o.export_offset_offset, ds.export_offset + header_delta);
+        patch_i32(&mut out, o.depends_offset_offset, ds.depends_offset + header_delta);
+        if ds.import_export_guids_offset > 0 {
+            patch_i32(&mut out, o.import_export_guids_offset_offset, ds.import_export_guids_offset + header_delta);
         }
-        if growth != 0 {
-            patch_i32(&mut out, dm.meta_file_offset, dm.garbage_size - growth as i32);
-        }
+        patch_i32(&mut out, dm.meta_file_offset, dm.garbage_size - header_delta);
+        patch_i32(&mut out, dm.meta_file_offset + 4, dm.compressed_chunks_offset + header_delta);
     }
     Ok(out)
 }
@@ -333,5 +330,26 @@ mod tests {
         let pairs = infer_name_pairs(&asset("Skin_Octane", "Skin_Octane_Flames"), &asset("Skin_Octane", "Skin_Octane_Stars"));
         assert_eq!(pairs[0], ("Skin_Octane_Flames".into(), "Skin_Octane_Flames_Orig".into()));
         assert!(pairs.contains(&("Skin_Octane_Stars".into(), "Skin_Octane_Flames".into())));
+    }
+
+    /// Longer or shorter names move the tables; every other name and the
+    /// item's data must come out exactly as they went in.
+    #[test]
+    fn only_the_paired_names_change() {
+        use crate::upk::package::Package;
+        let key = [7u8; 32];
+        let keys = KeyRing { all: vec![key], ..Default::default() };
+        let donor = crate::testkit::fake_texture_package("Skin_bartees", &key, 8, 8, 0xF800);
+        let before = Package::open(&donor, "Skin_bartees_SF.upk", &keys).unwrap();
+        for new in ["Skin_Galacticgate_and_more", "Skin_a"] {
+            let owned = crate::testkit::fake_package(&["None"], &key, b"body");
+            let pairs = [("Skin_bartees".to_string(), new.to_string())];
+            let out = build_swapped_package(&donor, "Skin_bartees_SF.upk", &owned, &format!("{new}_SF.upk"), &pairs, &keys, None).unwrap();
+            let after = Package::open(&out, "x_SF.upk", &keys).unwrap();
+            let want: Vec<String> = before.names.iter().map(|n| if n == "Skin_bartees" { new.into() } else { n.clone() }).collect();
+            assert_eq!(after.names, want);
+            assert_eq!(after.exports[0].data, before.exports[0].data);
+            assert_eq!(out.len(), donor.len());
+        }
     }
 }

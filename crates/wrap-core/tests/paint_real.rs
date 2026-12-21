@@ -157,6 +157,7 @@ fn default_trail_in_black_uses_the_games_painted_trail() {
 #[test]
 fn neural_network_shown_as_cobalt_affluenter() {
     on_real_files(&["Skin_Galacticgate_SF.upk", "Skin_bartees_SF.upk"], "Skin_Galacticgate", Some("Skin_bartees"), Some(("Cobalt", [47, 86, 224])), |pkg, _| {
+        assert!(pkg.names.iter().any(|n| n == "IncludePaintIDs"), "the item's accepted paints stay readable");
         let asset = pkg.exports.iter().find(|e| pkg.class_of(e) == "ProductAsset_Skin_TA").unwrap();
         assert!(pkg.name(asset.name).eq_ignore_ascii_case("Skin_Galacticgate"), "answers to the owned name");
         let p = props::read(pkg, &asset.data).unwrap().into_iter().find(|p| p.path == "Skin").unwrap();

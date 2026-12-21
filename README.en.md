@@ -79,7 +79,7 @@ Get-FileHash .\Veneer_0.1.0_x64-setup.exe -Algorithm SHA256
 To check the file was built by this repository (needs the [GitHub CLI](https://cli.github.com)):
 
 ```bash
-gh attestation verify Veneer_0.1.0_x64-setup.exe -R <owner>/veneer
+gh attestation verify Veneer_0.1.0_x64-setup.exe -R freezepoulet/veneer
 ```
 
 ## Build it yourself

@@ -290,17 +290,38 @@ const hex = (rgb) => '#' + rgb.map((v) => v.toString(16).padStart(2, '0')).join(
 
 // Paint: recolours what you will see (the owned item, or the item shown
 // instead). Applied with or without a swap.
+// Swatches in palette order: neutrals first, then the colour wheel.
+const PAINT_ORDER = ['Titanium White', 'Grey', 'Black', 'Crimson', 'Orange', 'Saffron', 'Lime', 'Forest Green', 'Sky Blue', 'Cobalt', 'Purple', 'Pink', 'Burnt Sienna'];
+const NEUTRALS = 3;
+const isLight = (rgb) => 0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2] > 150;
+const paintLabel = (p) => (p.name === 'Custom' ? hex(p.rgb).toUpperCase() : p.name);
+
 function paintRowHtml() {
   if (!state.owned) return '';
   const cur = state.paint;
-  const isCustom = cur && !state.paints.some((p) => p.name === cur.name);
+  const isCustom = cur && cur.name === 'Custom';
+  const ordered = state.paints
+    .map((p, i) => ({ p, i }))
+    .sort((a, b) => PAINT_ORDER.indexOf(a.p.name) - PAINT_ORDER.indexOf(b.p.name));
+  const chip = ({ p, i }) => {
+    const on = cur && cur.name === p.name;
+    return `<button class="swatch ${on ? 'on' : ''} ${isLight(p.rgb) ? 'light' : ''}" data-paint="${i}" data-rc="${hex(p.rgb)}" title="${esc(p.name)}" aria-label="${esc(p.name)}" aria-pressed="${!!on}">${on ? icons.check : ''}</button>`;
+  };
   return `<div class="paint-row">
-    <span class="paint-label">Couleur de « ${esc((state.target || state.owned).Product)} »</span>
-    <button class="swatch none ${!cur ? 'on' : ''}" data-paint="" title="D'origine" aria-label="Couleur d'origine"></button>
-    ${state.paints.map((p, i) => `<button class="swatch ${cur && cur.name === p.name ? 'on' : ''}" data-paint="${i}" data-bg="${hex(p.rgb)}" title="${esc(p.name)}" aria-label="${esc(p.name)}"></button>`).join('')}
-    <label class="swatch custom ${isCustom ? 'on' : ''}" title="Autre couleur" ${isCustom ? `data-bg="${hex(cur.rgb)}"` : ''}>
-      <input type="color" id="paint-custom" value="${isCustom ? hex(cur.rgb) : '#f26cb4'}" aria-label="Autre couleur"></label>
-    <span class="paint-name">${cur ? esc(cur.name === 'Custom' ? hex(cur.rgb) : cur.name) : "Couleur d'origine"}</span>
+    <span class="paint-label">Couleur de <strong>${esc((state.target || state.owned).Product)}</strong></span>
+    <div class="palette" role="group" aria-label="Peinture">
+      <button class="paint-origin ${!cur ? 'on' : ''}" data-paint="" aria-pressed="${!cur}">D'origine</button>
+      <span class="palette-sep"></span>
+      ${ordered.slice(0, NEUTRALS).map(chip).join('')}
+      <span class="palette-sep"></span>
+      ${ordered.slice(NEUTRALS).map(chip).join('')}
+      <span class="palette-sep"></span>
+      <label class="paint-custom ${isCustom ? 'on' : ''}" title="Choisir n'importe quelle couleur" ${isCustom ? `data-rc="${hex(cur.rgb)}"` : ''}>
+        <span class="ring">${isCustom ? '' : icons.plus}</span>Perso
+        <input type="color" id="paint-custom" value="${isCustom ? hex(cur.rgb) : '#f26cb4'}" aria-label="Couleur personnalisée">
+      </label>
+    </div>
+    <span class="paint-current ${cur ? '' : 'none'}" ${cur ? `data-rc="${hex(cur.rgb)}"` : ''}><span class="dot"></span>${cur ? esc(paintLabel(cur)) : 'Couleur du jeu'}</span>
   </div>`;
 }
 

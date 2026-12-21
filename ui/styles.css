@@ -160,16 +160,40 @@ button, select, input { font: inherit; color: inherit; }
 .composer.ready .link { color: #c4b5fd; }
 .composer .go { height: auto; padding: 0 22px; font-size: 14.5px; border-radius: 11px; }
 
-/* Paint picker: one row under the swap slots. */
-.paint-row { grid-column: 1 / -1; display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding: 4px 4px 2px; }
-.paint-label { font-size: 13px; font-weight: 600; color: var(--muted); margin-right: 4px; }
-.paint-name { font-size: 13px; color: var(--muted); margin-left: 6px; }
-.swatch { position: relative; width: 24px; height: 24px; padding: 0; border-radius: 50%; border: 1px solid rgba(255, 255, 255, .25); cursor: pointer; background: var(--surface-2); transition: transform .12s; }
-.swatch:hover { transform: scale(1.12); }
-.swatch.on { outline: 2px solid var(--text); outline-offset: 2px; }
-.swatch.none { background: linear-gradient(135deg, transparent 45%, var(--danger) 45%, var(--danger) 55%, transparent 55%), var(--surface-2); }
-.swatch.custom { background: conic-gradient(#f87171, #fbbf24, #4ade80, #22d3ee, #818cf8, #f472b6, #f87171); overflow: hidden; display: inline-block; }
-.swatch.custom input { position: absolute; inset: 0; opacity: 0; width: 100%; height: 100%; cursor: pointer; border: 0; padding: 0; }
+/* Paint picker: a palette tray under the swap slots. Each chip is a paint
+   sample with a little gloss; the chosen one glows in its own colour. */
+.paint-row { grid-column: 1 / -1; display: flex; align-items: center; flex-wrap: wrap; gap: 10px 14px; padding: 6px 4px 2px; }
+.paint-label { font-size: 13px; color: var(--muted); }
+.paint-label strong { color: var(--text); font-weight: 600; }
+.palette { display: flex; align-items: center; gap: 6px; padding: 6px; border-radius: 13px; background: rgba(6, 5, 14, .45); border: 1px solid var(--line); }
+.palette-sep { width: 1px; height: 22px; margin: 0 3px; background: var(--line-strong); }
+.swatch {
+  --rc: #888; position: relative; display: grid; place-items: center; width: 28px; height: 28px; padding: 0;
+  border-radius: 8px; border: 1px solid rgba(255, 255, 255, .14); cursor: pointer; color: #fff;
+  background: linear-gradient(155deg, rgba(255, 255, 255, .38), rgba(255, 255, 255, 0) 48%), var(--rc);
+  box-shadow: inset 0 -2px 0 rgba(0, 0, 0, .25);
+  transition: transform .14s var(--ease), box-shadow .14s;
+}
+.swatch:hover { transform: translateY(-2px); }
+.swatch.light { color: #1a1730; }
+.swatch svg { width: 16px; height: 16px; stroke-width: 2.6; filter: drop-shadow(0 1px 1px rgba(0, 0, 0, .3)); }
+.swatch.light svg { filter: none; }
+.swatch.on { transform: translateY(-2px); box-shadow: 0 0 0 2px #120f22, 0 0 0 4px var(--rc), 0 6px 18px -4px var(--rc); }
+.paint-origin, .paint-custom {
+  position: relative; display: inline-flex; align-items: center; gap: 7px; height: 28px; padding: 0 11px; border-radius: 8px;
+  border: 1px solid var(--line-strong); background: rgba(255, 255, 255, .04); color: var(--muted); font-size: 12.5px; font-weight: 600; cursor: pointer;
+  transition: color .14s, border-color .14s, background .14s;
+}
+.paint-origin:hover, .paint-custom:hover { color: var(--text); background: rgba(255, 255, 255, .08); }
+.paint-origin.on { color: var(--text); border-color: var(--text); background: rgba(255, 255, 255, .1); }
+.paint-custom .ring { display: grid; place-items: center; width: 16px; height: 16px; border-radius: 50%; color: #fff; background: conic-gradient(#f87171, #fbbf24, #4ade80, #22d3ee, #818cf8, #f472b6, #f87171); }
+.paint-custom .ring svg { width: 11px; height: 11px; stroke-width: 3; filter: drop-shadow(0 0 1px rgba(0, 0, 0, .6)); }
+.paint-custom.on { color: var(--text); border-color: var(--rc); box-shadow: 0 0 14px -4px var(--rc); }
+.paint-custom.on .ring { background: var(--rc); box-shadow: 0 0 0 2px rgba(255, 255, 255, .25); }
+.paint-custom input { position: absolute; inset: 0; opacity: 0; width: 100%; height: 100%; cursor: pointer; border: 0; padding: 0; }
+.paint-current { display: inline-flex; align-items: center; gap: 8px; font: 600 14px var(--font-head); color: var(--text); }
+.paint-current .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--rc, var(--faint)); box-shadow: 0 0 10px var(--rc, transparent); }
+.paint-current.none { color: var(--faint); font-weight: 500; }
 .paint-chip { display: inline-flex; align-items: center; gap: 5px; margin-left: 6px; font-size: 12px; font-weight: 500; color: var(--muted); }
 
 /* ---------------------------------------------------------------- view -- */

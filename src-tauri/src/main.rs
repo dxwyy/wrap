@@ -1,6 +1,6 @@
-// Veneer — GPL-3.0-only.
+// Wrap — GPL-3.0-only.
 // Thin Tauri layer: every command locks the Manager, checks whether the game
-// is running, and calls veneer-core. No network code lives here either.
+// is running, and calls wrap-core. No network code lives here either.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 use std::path::PathBuf;
@@ -8,11 +8,11 @@ use std::sync::Mutex;
 use sysinfo::{ProcessesToUpdate, System};
 use tauri::{Manager as _, State};
 use tauri_plugin_dialog::DialogExt;
-use veneer_core::manager::{GameInfo, Manager, Status, SwapRecord};
-use veneer_core::paint::Paint;
-use veneer_core::presets::Preset;
-use veneer_core::upk::crypto::KeyRing;
-use veneer_core::Item;
+use wrap_core::manager::{GameInfo, Manager, Status, SwapRecord};
+use wrap_core::paint::Paint;
+use wrap_core::presets::Preset;
+use wrap_core::upk::crypto::KeyRing;
+use wrap_core::Item;
 
 const GAME_EXE: &str = "RocketLeague.exe";
 
@@ -77,7 +77,7 @@ fn apply_swap(app: State<App>, owned_id: i64, target_id: Option<i64>, paint: Opt
 
 #[tauri::command]
 fn list_paints() -> Vec<Paint> {
-    veneer_core::paint::PAINTS.iter().map(|(n, rgb)| Paint { name: n.to_string(), rgb: *rgb }).collect()
+    wrap_core::paint::PAINTS.iter().map(|(n, rgb)| Paint { name: n.to_string(), rgb: *rgb }).collect()
 }
 
 #[tauri::command]
@@ -133,8 +133,8 @@ async fn export_preset(handle: tauri::AppHandle, app: State<'_, App>, preset_id:
     let Some(dest) = handle
         .dialog()
         .file()
-        .add_filter("Preset Veneer", &["json"])
-        .set_file_name(format!("{}.veneer.json", safe.trim()))
+        .add_filter("Preset Wrap", &["json"])
+        .set_file_name(format!("{}.wrap.json", safe.trim()))
         .blocking_save_file()
     else {
         return Ok(None);
@@ -146,7 +146,7 @@ async fn export_preset(handle: tauri::AppHandle, app: State<'_, App>, preset_id:
 
 #[tauri::command]
 async fn import_preset(handle: tauri::AppHandle, app: State<'_, App>) -> Res<Option<Preset>> {
-    let Some(src) = handle.dialog().file().add_filter("Preset Veneer", &["json"]).blocking_pick_file() else {
+    let Some(src) = handle.dialog().file().add_filter("Preset Wrap", &["json"]).blocking_pick_file() else {
         return Ok(None);
     };
     let path = src.into_path().map_err(err)?;
@@ -168,7 +168,7 @@ async fn get_thumbnails(app: State<'_, App>, ids: Vec<i64>) -> Res<std::collecti
     };
     let Some(thumbs) = thumbs else { return Ok(ids.into_iter().map(|i| (i, None)).collect()) };
     tauri::async_runtime::spawn_blocking(move || {
-        items.iter().map(|it| (it.id, thumbs.png(it).map(|p| veneer_core::thumbs::data_url(&p)))).collect()
+        items.iter().map(|it| (it.id, thumbs.png(it).map(|p| wrap_core::thumbs::data_url(&p)))).collect()
     })
     .await
     .map_err(err)
@@ -186,8 +186,8 @@ fn main() {
         .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
             let data_dir = app.path().app_data_dir()?;
-            let items = veneer_core::load_items(veneer_core::BUNDLED_ITEMS)?;
-            let keys = KeyRing::load(veneer_core::BUNDLED_KEYS, veneer_core::BUNDLED_KEYS_MAP);
+            let items = wrap_core::load_items(wrap_core::BUNDLED_ITEMS)?;
+            let keys = KeyRing::load(wrap_core::BUNDLED_KEYS, wrap_core::BUNDLED_KEYS_MAP);
             let mut core = Manager::open(data_dir, items, keys)?;
             let _ = core.ensure_game();
             let sys = System::new().map_err(|e| format!("process list: {e}"))?;
@@ -214,5 +214,5 @@ fn main() {
             list_paints,
         ])
         .run(tauri::generate_context!())
-        .expect("error while running Veneer");
+        .expect("error while running Wrap");
 }

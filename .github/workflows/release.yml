@@ -23,7 +23,7 @@ jobs:
         shell: bash
         run: ./tools/check-no-network.sh
       - name: Tests
-        run: cargo test -p veneer-core --locked
+        run: cargo test -p wrap-core --locked
 
   build:
     name: Build and publish
@@ -63,7 +63,7 @@ jobs:
         shell: bash
         run: |
           mkdir dist
-          cp target/release/veneer.exe "dist/Veneer_${VERSION}_x64_portable.exe"
+          cp target/release/wrap.exe "dist/Wrap_${VERSION}_x64_portable.exe"
           cp target/release/bundle/nsis/*.exe dist/
           cd dist
           sha256sum *.exe > SHA256SUMS.txt
@@ -92,4 +92,4 @@ jobs:
             echo
             echo "Check it was built here: \`gh attestation verify <file>.exe -R $GITHUB_REPOSITORY\`"
           } > notes.md
-          gh release create "$GITHUB_REF_NAME" dist/* --title "Veneer $GITHUB_REF_NAME" --notes-file notes.md
+          gh release create "$GITHUB_REF_NAME" dist/* --title "Wrap $GITHUB_REF_NAME" --notes-file notes.md

@@ -252,7 +252,7 @@ function renderBanners() {
   const out = [];
   if (gameRunning) {
     out.push(`<div class="banner bad">${ico('alert')}<div class="txt"><strong>Le jeu est lancé</strong>
-      <span class="sub">Ferme-le pour appliquer ou annuler des swaps. Veneer ne touche à rien tant qu'il tourne.</span></div></div>`);
+      <span class="sub">Ferme-le pour appliquer ou annuler des swaps. Wrap ne touche à rien tant qu'il tourne.</span></div></div>`);
   }
   if (!game.valid) {
     out.push(`<div class="banner warn">${ico('folder')}<div class="txt"><strong>Dossier du jeu introuvable</strong>

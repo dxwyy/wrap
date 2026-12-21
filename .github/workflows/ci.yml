@@ -29,4 +29,4 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Backup, restore, write guard, swaps, pictures
-        run: cargo test -p veneer-core --locked
+        run: cargo test -p wrap-core --locked

@@ -1,5 +1,5 @@
 // Generic, hand-drawn line icons (24x24, stroke = currentColor).
-// No official artwork is used anywhere in Veneer.
+// No official artwork is used anywhere in Wrap.
 const P = (d) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
 
 export const icons = {

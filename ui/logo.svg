@@ -1,22 +1,22 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="Veneer">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="Wrap">
   <defs>
-    <linearGradient id="vbg" x1="0" y1="0" x2="1" y2="1">
+    <linearGradient id="wbg" x1="0" y1="0" x2="1" y2="1">
       <stop offset="0" stop-color="#1a1530"/>
       <stop offset="1" stop-color="#0b0a16"/>
     </linearGradient>
-    <linearGradient id="vl" x1="0" y1="0" x2="1" y2="1">
+    <linearGradient id="wl" x1="0" y1="0" x2="1" y2="1">
       <stop offset="0" stop-color="#c084fc"/>
       <stop offset="1" stop-color="#7c3aed"/>
     </linearGradient>
-    <linearGradient id="vr" x1="1" y1="0" x2="0" y2="1">
+    <linearGradient id="wr" x1="1" y1="0" x2="0" y2="1">
       <stop offset="0" stop-color="#67e8f9"/>
       <stop offset="1" stop-color="#3b82f6"/>
     </linearGradient>
   </defs>
-  <rect x="2" y="2" width="60" height="60" rx="16" fill="url(#vbg)"/>
+  <rect x="2" y="2" width="60" height="60" rx="16" fill="url(#wbg)"/>
   <rect x="2.5" y="2.5" width="59" height="59" rx="15.5" fill="none" stroke="#ffffff" stroke-opacity=".10"/>
-  <!-- two translucent facets overlapping into a V: one surface laid over another -->
-  <path d="M14 16 L26 16 L36 46 L30 50 Z" fill="url(#vl)" opacity=".95"/>
-  <path d="M50 16 L38 16 L28 46 L34 50 Z" fill="url(#vr)" opacity=".85"/>
-  <path d="M32 40 L36 46 L32 50 L28 46 Z" fill="#ffffff" opacity=".9"/>
+  <!-- a W made of two facets laid over each other, like a wrap over paint -->
+  <path d="M10 17 L19 17 L24.5 37 L30 22 L34 32 L27.5 49 L21 49 Z" fill="url(#wl)" opacity=".95"/>
+  <path d="M54 17 L45 17 L39.5 37 L34 22 L30 32 L36.5 49 L43 49 Z" fill="url(#wr)" opacity=".85"/>
+  <path d="M32 26.5 L34 32 L32 37.5 L30 32 Z" fill="#ffffff" opacity=".9"/>
 </svg>

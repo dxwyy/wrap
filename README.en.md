@@ -1,20 +1,20 @@
-# Veneer
+# Wrap
 
 *[Version française](README.md)*
 
-Veneer changes how your Rocket League cosmetic items look, **on your PC only**. You keep the item you own, and the game shows the one you picked in its place. Other players still see your real item, and your inventory does not change.
+Wrap changes how your Rocket League cosmetic items look, **on your PC only**. You keep the item you own, and the game shows the one you picked in its place. Other players still see your real item, and your inventory does not change.
 
-Veneer is open source, makes **no network connection**, and backs up every file before changing it.
+Wrap is open source, makes **no network connection**, and backs up every file before changing it.
 
 > [!WARNING]
 > Not affiliated with Psyonix or Epic Games. Modifying game files breaks the Epic Games terms of service and can get your account sanctioned. Use at your own risk. See [Disclaimer](#disclaimer).
 
 ![Catalogue with a swap ready: OEM wheels replaced by Draco](docs/screenshots/catalogue.png)
 
-## What Veneer does
+## What Wrap does
 
 - **Cosmetic swaps**: wheels, boosts, goal explosions, trails, antennas, toppers and decals. Car bodies are not supported, on purpose.
-- **Paint**: recolour an item with one of the 13 standard colours (Pink, Cobalt, Titanium White…) or any colour, alone or on top of a swap. For example, a pink Gold Rush ("Alpha Boost"). Veneer changes the colours stored in the item's package and keeps their intensity.
+- **Paint**: recolour an item with one of the 13 standard colours (Pink, Cobalt, Titanium White…) or any colour, alone or on top of a swap. For example, a pink Gold Rush ("Alpha Boost"). Wrap changes the colours stored in the item's package and keeps their intensity.
 - **Typo-tolerant search** across 7,222 items, with category and rarity filters. Decals can be limited to their car.
 - **Item pictures** read from your own game install. Nothing is downloaded.
 - **Active swaps list**, undo one by one or "Restore all".
@@ -33,37 +33,37 @@ The interface is in French for now.
 Windows 10 or 11, 64-bit.
 
 1. Open the [Releases](../../releases) page and download one of the two files:
-   - `Veneer_x.y.z_x64-setup.exe`: installer, for your account only (no administrator rights);
-   - `Veneer_x.y.z_x64_portable.exe`: portable version, no install.
+   - `Wrap_x.y.z_x64-setup.exe`: installer, for your account only (no administrator rights);
+   - `Wrap_x.y.z_x64_portable.exe`: portable version, no install.
 2. Check the file (see [Check a download](#check-a-download)).
 3. Run it. Windows SmartScreen may say "Windows protected your PC" because the executable is not signed with a paid certificate. Click "More info", then "Run anyway".
 
-Veneer uses WebView2, already present on up-to-date Windows 10 and 11. The installer downloads nothing.
+Wrap uses WebView2, already present on up-to-date Windows 10 and 11. The installer downloads nothing.
 
 ## Use
 
-1. **Close the game.** Veneer refuses to change anything while it runs.
-2. On first launch, Veneer looks for the game in Epic Games and Steam. If it can't find it, click **Choisir…** and select the game folder (for example `C:\Program Files\Epic Games\rocketleague`).
+1. **Close the game.** Wrap refuses to change anything while it runs.
+2. On first launch, Wrap looks for the game in Epic Games and Steam. If it can't find it, click **Choisir…** and select the game folder (for example `C:\Program Files\Epic Games\rocketleague`).
 3. Pick a category, then click **an item you own**.
 4. Click **the item you want to see instead**. Only items of the same category are offered.
 5. Click **Appliquer le swap**, then start the game.
 
 ## Restore everything
 
-- **In Veneer**: open **Swaps actifs**, then click **Annuler** for one swap or **Tout restaurer** for all. Each original file is put back after its SHA-256 is checked.
-- **Without Veneer**: in Epic Games, open the library, then the game's three dots → **Manage** → **Verify**. In Steam: right-click the game → **Properties** → **Installed Files** → **Verify integrity of game files**. The launcher downloads the changed files again.
-- **By hand**: the originals are in `%APPDATA%\app.veneer.local\backups\`, with their hashes in `manifest.json`. Copy them back into the game's `CookedPCConsole` folder.
+- **In Wrap**: open **Swaps actifs**, then click **Annuler** for one swap or **Tout restaurer** for all. Each original file is put back after its SHA-256 is checked.
+- **Without Wrap**: in Epic Games, open the library, then the game's three dots → **Manage** → **Verify**. In Steam: right-click the game → **Properties** → **Installed Files** → **Verify integrity of game files**. The launcher downloads the changed files again.
+- **By hand**: the originals are in `%APPDATA%\app.wrap.local\backups\`, with their hashes in `manifest.json`. Copy them back into the game's `CookedPCConsole` folder.
 
 ### After a game update
 
-An update often replaces changed files with new versions. Veneer detects this on start and shows a banner. Those swaps are no longer active: **Oublier ces swaps** removes them from the list without touching the game. Veneer never writes an old backup over a newer file, since that would downgrade it and could crash the game.
+An update often replaces changed files with new versions. Wrap detects this on start and shows a banner. Those swaps are no longer active: **Oublier ces swaps** removes them from the list without touching the game. Wrap never writes an old backup over a newer file, since that would downgrade it and could crash the game.
 
 ## Why it is safe
 
 - **Open source.** All the code is here, under GPL-3.0. No binary, obfuscated or minified file is committed: CI checks it on every push (`tools/check-repo.sh`).
 - **No network connection.** No auto-update, no analytics, no online pictures. The app ships no HTTP, TLS or WebSocket library, and its page blocks any external load (Content Security Policy). CI fails if a network client, a URL or a network call shows up in the code (`tools/check-no-network.sh`). You can see it yourself in Windows Resource Monitor, Network tab.
 - **Writes only inside the game folder.** One module alone may write to the game. It accepts only a bare `.upk` file name inside `CookedPCConsole` and refuses absolute paths, `..` and symbolic links. Tests check this on Windows and Linux.
-- **Nothing else is touched.** Veneer does not ask for administrator rights. It installs no service, scheduled task or certificate. It does not change the `hosts` file or the system proxy. It reads no login token and no cookie. Outside the game and its own folder, it only reads the Epic and Steam install lists (to find the game) and the presets you choose to import.
+- **Nothing else is touched.** Wrap does not ask for administrator rights. It installs no service, scheduled task or certificate. It does not change the `hosts` file or the system proxy. It reads no login token and no cookie. Outside the game and its own folder, it only reads the Epic and Steam install lists (to find the game) and the presets you choose to import.
 - **Verified backups.** Each original is copied with its SHA-256 before the first change. A tampered backup is refused at restore time.
 - **Public, traceable builds.** The `.exe` files are built by GitHub Actions from this repository, after the tests, on each version tag. Each release lists the SHA-256 of every file, with a signed provenance attestation that ties the file to the commit and run that built it.
 - **Reproducible builds.** The Rust compiler version is pinned (`rust-toolchain.toml`) and dependencies are locked (`Cargo.lock`, `package-lock.json`). You can rebuild the same version yourself (see below). On Windows, two builds are not always byte-identical: the provenance attestation is what proves a release comes from this code.
@@ -73,13 +73,13 @@ An update often replaces changed files with new versions. Veneer detects this on
 In PowerShell, compare the result with the release's SHA-256 list:
 
 ```powershell
-Get-FileHash .\Veneer_0.1.0_x64-setup.exe -Algorithm SHA256
+Get-FileHash .\Wrap_0.1.0_x64-setup.exe -Algorithm SHA256
 ```
 
 To check the file was built by this repository (needs the [GitHub CLI](https://cli.github.com)):
 
 ```bash
-gh attestation verify Veneer_0.1.0_x64-setup.exe -R freezepoulet/veneer
+gh attestation verify Wrap_0.1.0_x64-setup.exe -R freezepoulet/wrap
 ```
 
 ## Build it yourself
@@ -95,10 +95,10 @@ npx tauri build --bundles nsis -- --locked
 Tests:
 
 ```bash
-cargo test -p veneer-core
+cargo test -p wrap-core
 ```
 
-One more test paints a real game package when it finds one. The file is never in the repository: put `Boost_AlphaReward_SF.upk` (copied from your install) in a folder, then run `VENEER_SAMPLE_DIR=<folder> cargo test -p veneer-core --test paint_real`.
+One more test paints a real game package when it finds one. The file is never in the repository: put `Boost_AlphaReward_SF.upk` (copied from your install) in a folder, then run `WRAP_SAMPLE_DIR=<folder> cargo test -p wrap-core --test paint_real`.
 
 The interface can also be worked on in a browser, without the game or Windows: serve the repository folder (for example `python3 -m http.server`) and open `ui/index.html`. Demo data then stands in for the backend.
 
@@ -106,23 +106,23 @@ The interface can also be worked on in a browser, without the game or Windows: s
 
 - Swaps are visible only to you.
 - A decal can only replace a decal for the same car.
-- Paint changes the colours stored in the package (materials and particles). If an item's colour is drawn in its textures, it does not change, and Veneer says so.
+- Paint changes the colours stored in the package (materials and particles). If an item's colour is drawn in its textures, it does not change, and Wrap says so.
 - Picture reading was tested on files rebuilt to the game's format. When a picture can't be read, the category icon is shown instead.
-- A game update can make the item list or keys outdated; a new Veneer version is then needed.
+- A game update can make the item list or keys outdated; a new Wrap version is then needed.
 
 ## Disclaimer
 
-Veneer is an independent project, **not affiliated with, nor endorsed by, Psyonix LLC or Epic Games, Inc.** Rocket League is a trademark of Psyonix LLC.
+Wrap is an independent project, **not affiliated with, nor endorsed by, Psyonix LLC or Epic Games, Inc.** Rocket League is a trademark of Psyonix LLC.
 
-Modifying game files **breaks the Epic Games terms of service** and carries a **risk of sanctions on your account**, up to a ban. Veneer only changes what your own game displays, but nothing guarantees an anti-cheat tool won't detect it.
+Modifying game files **breaks the Epic Games terms of service** and carries a **risk of sanctions on your account**, up to a ban. Wrap only changes what your own game displays, but nothing guarantees an anti-cheat tool won't detect it.
 
-To work, Veneer contains the keys that decrypt the game's package headers, taken from the VelocityRL project. The publisher may object to their redistribution.
+To work, Wrap contains the keys that decrypt the game's package headers, taken from the VelocityRL project. The publisher may object to their redistribution.
 
-You use Veneer **at your own risk**. The software comes with no warranty (see the licence).
+You use Wrap **at your own risk**. The software comes with no warranty (see the licence).
 
 ## Credits
 
-- **[VelocityRL](https://github.com/bitsfdb/VelocityRL)** (formerly RLItemMod), by bits ([@bitsfdb](https://github.com/bitsfdb)) and contributors, GPL-3.0: item list, decryption keys, and package reading and renaming code, adapted in `crates/veneer-core/src/upk/`. Details and licence in [`third_party/velocityrl/`](third_party/velocityrl/). VelocityRL's item list itself comes from [RLUPKTools](https://github.com/CrunchyRL/RLUPKTools).
+- **[VelocityRL](https://github.com/bitsfdb/VelocityRL)** (formerly RLItemMod), by bits ([@bitsfdb](https://github.com/bitsfdb)) and contributors, GPL-3.0: item list, decryption keys, and package reading and renaming code, adapted in `crates/wrap-core/src/upk/`. Details and licence in [`third_party/velocityrl/`](third_party/velocityrl/). VelocityRL's item list itself comes from [RLUPKTools](https://github.com/CrunchyRL/RLUPKTools).
 - **Dependencies**: [Tauri](https://tauri.app) and `tauri-plugin-dialog` (window and dialogs), [RustCrypto](https://github.com/RustCrypto) `aes` and `sha2`, `base64`, `serde` and `serde_json`, `flate2` (zlib), `png` (pictures), `sysinfo` (detecting the running game), and `tempfile` for tests. The full list and their licences are in `Cargo.lock` and `package-lock.json`.
 
 ## Licence

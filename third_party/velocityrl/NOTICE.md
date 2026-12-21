@@ -4,9 +4,9 @@
 - Author: bits (@bitsfdb) and contributors
 - Licence: GNU GPL v3.0 (see `LICENSE` in this folder)
 
-## What Veneer reuses
+## What Wrap reuses
 
-| Veneer file | Origin |
+| Wrap file | Origin |
 |---|---|
 | `src-tauri/resources/items.json` | Derived from `resources/items.json` by `tools/build_items.py` (8 categories kept, thumbnail URLs removed). VelocityRL's own app also pulls this list from https://github.com/CrunchyRL/RLUPKTools. |
 | `src-tauri/resources/keys.txt`, `keys_map.json` | Copied unchanged from `src-tauri/resources/`. |

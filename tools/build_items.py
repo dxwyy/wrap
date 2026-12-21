@@ -12,7 +12,7 @@ import json
 import sys
 from pathlib import Path
 
-# Upstream slot name -> Veneer category id
+# Upstream slot name -> Wrap category id
 SLOTS = {
     "Wheels": "wheels",
     "Rocket Boost": "boost",

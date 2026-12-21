@@ -71,8 +71,7 @@ async fn choose_game_dir(handle: tauri::AppHandle, app: State<'_, App>) -> Res<O
 /// Shows `target_id` instead of `owned_id`, paints it, or both.
 #[tauri::command]
 fn apply_swap(app: State<App>, owned_id: i64, target_id: Option<i64>, paint: Option<Paint>) -> Res<SwapRecord> {
-    let running = app.game_running();
-    app.core().apply(owned_id, target_id, paint, running).map_err(err)
+    app.core().apply(owned_id, target_id, paint, false).map_err(err)
 }
 
 #[tauri::command]
@@ -82,14 +81,12 @@ fn list_paints() -> Vec<Paint> {
 
 #[tauri::command]
 fn revert_swap(app: State<App>, swap_id: String) -> Res<()> {
-    let running = app.game_running();
-    app.core().revert_swap(&swap_id, running).map_err(err)
+    app.core().revert_swap(&swap_id, false).map_err(err)
 }
 
 #[tauri::command]
 fn restore_all(app: State<App>) -> Res<usize> {
-    let running = app.game_running();
-    app.core().restore_all(running).map_err(err)
+    app.core().restore_all(false).map_err(err)
 }
 
 #[tauri::command]
@@ -109,8 +106,7 @@ fn save_preset(app: State<App>, name: String) -> Res<Preset> {
 
 #[tauri::command]
 fn apply_preset(app: State<App>, preset_id: String) -> Res<usize> {
-    let running = app.game_running();
-    let (ok, errors) = app.core().apply_preset(&preset_id, running).map_err(err)?;
+    let (ok, errors) = app.core().apply_preset(&preset_id, false).map_err(err)?;
     if !errors.is_empty() {
         return Err(format!("{ok} swap(s) appliqué(s), {} en échec : {}", errors.len(), errors.join(" ; ")));
     }
@@ -158,6 +154,8 @@ async fn import_preset(handle: tauri::AppHandle, app: State<'_, App>) -> Res<Opt
 }
 
 /// Pictures for the given items, read from the install (never downloaded).
+/// Returns paths of cached PNGs; the page loads them through Tauri's local
+/// asset protocol, so no image data sits in JavaScript memory.
 /// Runs off the main thread and without holding the lock.
 #[tauri::command]
 async fn get_thumbnails(app: State<'_, App>, ids: Vec<i64>) -> Res<std::collections::HashMap<i64, Option<String>>> {
@@ -168,7 +166,7 @@ async fn get_thumbnails(app: State<'_, App>, ids: Vec<i64>) -> Res<std::collecti
     };
     let Some(thumbs) = thumbs else { return Ok(ids.into_iter().map(|i| (i, None)).collect()) };
     tauri::async_runtime::spawn_blocking(move || {
-        items.iter().map(|it| (it.id, thumbs.png(it).map(|p| wrap_core::thumbs::data_url(&p)))).collect()
+        items.iter().map(|it| (it.id, thumbs.file(it).map(|p| p.display().to_string()))).collect()
     })
     .await
     .map_err(err)

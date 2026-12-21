@@ -27,7 +27,11 @@ const real = {
   exportPreset: (presetId) => call('export_preset', { presetId }),
   importPreset: () => call('import_preset'),
   openBackupDir: () => call('open_backup_dir'),
-  getThumbnails: (ids) => call('get_thumbnails', { ids }),
+  // Paths to cached PNGs, turned into local asset URLs (no network).
+  getThumbnails: async (ids) => {
+    const paths = await call('get_thumbnails', { ids });
+    return Object.fromEntries(Object.entries(paths).map(([id, p]) => [id, p ? tauri.core.convertFileSrc(p) : null]));
+  },
 };
 
 // ---------------------------------------------------------------- mock ----
@@ -69,7 +73,6 @@ async function items() {
 
 function ensureGame() {
   if (!mock.status.game.valid) throw new Error("Aucun dossier de jeu sélectionné.");
-  if (mock.status.gameRunning) throw new Error('Le jeu est lancé. Ferme-le avant de modifier des fichiers.');
 }
 
 async function seed() {

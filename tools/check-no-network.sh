@@ -15,10 +15,11 @@ if [ -n "$bad" ]; then
   echo "Network crates found in the dependency tree:"; echo "$bad"; fail=1
 fi
 
-# URLs in shipped code. Allowed: Tauri's own IPC origin in the CSP, and the
+# URLs in shipped code. Allowed: Tauri's own IPC and local-asset origins in
+# the CSP, and the
 # SVG namespace identifier (a name, never fetched).
-urls=$(grep -rnoE "https?://[^\"' )>]*" ui src-tauri/src crates/wrap-core/src src-tauri/tauri.conf.json \
-  | grep -vE "https?://(ipc\.localhost|www\.w3\.org/2000/svg)$" || true)
+urls=$(grep -rnoE "https?://[^\"' )>;]*" ui src-tauri/src crates/wrap-core/src src-tauri/tauri.conf.json \
+  | grep -vE "https?://(ipc\.localhost|asset\.localhost|www\.w3\.org/2000/svg)$" || true)
 if [ -n "$urls" ]; then
   echo "URLs found in shipped code:"; echo "$urls"; fail=1
 fi

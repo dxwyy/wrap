@@ -112,10 +112,15 @@ impl GameDir {
             drop(f);
             fs::rename(&tmp, &path)
         })();
-        if res.is_err() {
+        if let Err(e) = res {
             let _ = fs::remove_file(&tmp);
+            // 32 = sharing violation, 5 = access denied: the game holds the file.
+            if matches!(e.raw_os_error(), Some(32) | Some(5)) {
+                return Err(Error::msg(format!("{name} est utilisé par le jeu en ce moment. Retourne au menu principal ou ferme le jeu, puis réessaie.")));
+            }
+            return Err(e.into());
         }
-        Ok(res?)
+        Ok(())
     }
 }
 

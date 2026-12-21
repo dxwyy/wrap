@@ -20,7 +20,7 @@ Wrap est open source, ne fait **aucune connexion réseau** et sauvegarde chaque 
 - **Liste des swaps actifs**, avec annulation un par un ou « Tout restaurer ».
 - **Presets** : enregistre un ensemble de swaps, réapplique-le en un clic, exporte-le ou importe-le en JSON.
 - **Détection automatique** du jeu (Epic Games et Steam), ou choix du dossier à la main.
-- **Sécurité** : sauvegarde avec empreinte SHA-256 avant toute modification, écriture limitée au dossier `CookedPCConsole`, blocage tant que le jeu est lancé, détection des fichiers remplacés par une mise à jour.
+- **Sécurité** : sauvegarde avec empreinte SHA-256 avant toute modification, écriture limitée au dossier `CookedPCConsole`, détection des fichiers remplacés par une mise à jour.
 
 ![Swaps actifs, avec une mise à jour du jeu détectée](docs/screenshots/swaps.png)
 
@@ -40,7 +40,7 @@ Wrap utilise WebView2, déjà présent sur Windows 10 et 11 à jour. L'installeu
 
 ## Utilisation
 
-1. **Ferme le jeu.** Wrap refuse de modifier quoi que ce soit tant qu'il est lancé.
+1. Le jeu peut rester ouvert. Un changement se voit quand le jeu recharge l'item : en relançant une partie, ou en redémarrant le jeu. Si le jeu garde un fichier ouvert, Wrap te demande de revenir au menu principal.
 2. Au premier lancement, Wrap cherche le jeu dans Epic Games et Steam. S'il ne le trouve pas, clique sur **Choisir…** et indique le dossier du jeu (par exemple `C:\Program Files\Epic Games\rocketleague`).
 3. Choisis une catégorie, puis clique sur **un item que tu possèdes**.
 4. Clique sur **l'item que tu veux voir à sa place**. Seuls les items de la même catégorie sont proposés.

@@ -115,7 +115,7 @@ button, select, input { font: inherit; color: inherit; }
 .topbar { display: flex; align-items: flex-end; justify-content: space-between; gap: 20px; }
 .title-block h1 { margin: 0; font: 600 32px/1.05 var(--font-head); }
 .muted { color: var(--muted); margin: 6px 0 0; font-size: 14px; }
-.search { display: flex; align-items: center; gap: 9px; width: min(400px, 42vw); height: 42px; padding: 0 12px; border-radius: 12px; transition: border-color .15s, box-shadow .15s; }
+.search { display: flex; align-items: center; gap: 9px; width: min(420px, 40vw); height: 38px; padding: 0 12px; border-radius: 12px; transition: border-color .15s, box-shadow .15s; }
 .search:focus-within { border-color: rgba(167, 139, 250, .65); box-shadow: 0 0 0 3px rgba(139, 92, 246, .2); }
 .search .nav-icon { color: var(--faint); }
 .search input { flex: 1; min-width: 0; background: none; border: 0; outline: 0; font-size: 14.5px; }
@@ -133,6 +133,8 @@ button, select, input { font: inherit; color: inherit; }
 .banner .sub { color: var(--muted); font-size: 13.5px; }
 .banner.warn { background: rgba(251, 191, 36, .1); border-color: rgba(251, 191, 36, .35); }
 .banner.warn .nav-icon { color: var(--warn); }
+.banner.info { background: rgba(34, 211, 238, .08); border-color: rgba(34, 211, 238, .3); }
+.banner.info .nav-icon { color: var(--cyan); }
 .banner.bad { background: rgba(251, 113, 133, .1); border-color: rgba(251, 113, 133, .38); }
 .banner.bad .nav-icon { color: var(--danger); }
 
@@ -305,3 +307,5 @@ button, select, input { font: inherit; color: inherit; }
   .composer .link { transform: rotate(90deg); height: 24px; }
   .composer .go { height: 42px; }
 }
+
+.toolbar .search { flex: 0 1 420px; }

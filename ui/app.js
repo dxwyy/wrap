@@ -229,7 +229,7 @@ const SOURCE = { epic: 'Epic Games', steam: 'Steam', manual: 'Dossier choisi' };
 
 function renderGameCard() {
   const { game, gameRunning } = state.status;
-  const dot = !game.valid ? 'warn' : gameRunning ? 'bad' : '';
+  const dot = !game.valid ? 'warn' : '';
   const label = !game.valid ? 'Jeu introuvable' : gameRunning ? 'Jeu lancé' : 'Prêt à modifier';
   setHtml($('#game-card'), `
     <div class="row"><span class="dot ${dot}"></span><span class="src">${label}</span></div>
@@ -251,8 +251,8 @@ function renderBanners() {
   const { game, gameRunning, changedFiles } = state.status;
   const out = [];
   if (gameRunning) {
-    out.push(`<div class="banner bad">${ico('alert')}<div class="txt"><strong>Le jeu est lancé</strong>
-      <span class="sub">Ferme-le pour appliquer ou annuler des swaps. Wrap ne touche à rien tant qu'il tourne.</span></div></div>`);
+    out.push(`<div class="banner info">${ico('play')}<div class="txt"><strong>Le jeu est lancé</strong>
+      <span class="sub">Tu peux quand même modifier tes items. Un changement se voit quand le jeu recharge l'item : en relançant une partie ou en redémarrant le jeu.</span></div></div>`);
   }
   if (!game.valid) {
     out.push(`<div class="banner warn">${ico('folder')}<div class="txt"><strong>Dossier du jeu introuvable</strong>
@@ -262,7 +262,7 @@ function renderBanners() {
   if (changedFiles?.length) {
     out.push(`<div class="banner warn">${ico('restore')}<div class="txt"><strong>Mise à jour du jeu détectée</strong>
       <span class="sub">${changedFiles.length > 1 ? `${changedFiles.length} fichiers swappés ont été remplacés` : '1 fichier swappé a été remplacé'} par le jeu (mise à jour ou réparation). Ces swaps ne sont plus actifs ; tes anciennes sauvegardes ne seront jamais remises par-dessus.</span></div>
-      <button class="btn sm ghost" data-act="dismiss">Oublier ces swaps</button><button class="btn sm primary" data-act="restore-all" ${gameRunning ? 'disabled' : ''}>Tout restaurer</button></div>`);
+      <button class="btn sm ghost" data-act="dismiss">Oublier ces swaps</button><button class="btn sm primary" data-act="restore-all">Tout restaurer</button></div>`);
   }
   setHtml($('#banners'), out.join(''));
 }
@@ -328,7 +328,7 @@ function paintRowHtml() {
 function renderComposer() {
   const el = $('#composer');
   const ready = !!(state.owned && (state.target || state.paint));
-  const blocked = !state.status.game.valid || state.status.gameRunning;
+  const blocked = !state.status.game.valid;
   el.hidden = state.view !== 'catalog';
   el.classList.toggle('ready', ready);
   el.innerHTML = `${slotHtml('owned')}<span class="link">${ico('arrow')}</span>${slotHtml('target')}
@@ -339,6 +339,8 @@ function renderComposer() {
 
 // ----------------------------------------------------------------- views --
 function renderView() {
+  // Park the search box outside the view before the view is rebuilt.
+  $('.topbar').append($('#search-wrap'));
   renderNav();
   renderComposer();
   const v = state.view;
@@ -378,6 +380,8 @@ function renderCatalog() {
     </div>
     <div class="grid" id="grid"></div>
     <div class="sentinel" id="sentinel"></div>`;
+  // The search box sits right above the items (moved, so it keeps focus and text).
+  view.querySelector('.toolbar').prepend($('#search-wrap'));
   if (!state.results.length) {
     $('#grid').outerHTML = `<div class="empty">${ico('search')}<h3>Aucun item ne correspond</h3><div>Essaie un autre mot ou une autre catégorie.</div></div>`;
     return;
@@ -427,7 +431,7 @@ function renderSwaps() {
     ? `${plural(swaps.length, 'swap appliqué', 'swaps appliqués')}. Chaque fichier d'origine est sauvegardé avec son empreinte SHA-256.`
     : 'Rien de modifié pour le moment. Le jeu est dans son état d’origine.');
   $('#search-wrap').hidden = true;
-  const blocked = state.status.gameRunning;
+  const blocked = false;
   const view = $('#view');
   if (!swaps.length) {
     view.innerHTML = `<div class="empty">${ico('layers')}<h3>Aucun swap actif</h3><div>Va dans le catalogue pour créer ton premier swap.</div>
@@ -471,7 +475,7 @@ function renderPresets() {
     view.innerHTML = head + `<div class="empty">${ico('bookmark')}<h3>Aucun preset</h3><div>Applique quelques swaps, puis sauvegarde-les ici.</div></div>`;
     return;
   }
-  const blocked = !state.status.game.valid || state.status.gameRunning;
+  const blocked = !state.status.game.valid;
   view.innerHTML = head + `<div class="list">${state.presets.map((p, i) => {
     const names = p.swaps.slice(0, 6).map((s) => state.byId.get(s.targetId)?.Product).filter(Boolean);
     return `<div class="preset">

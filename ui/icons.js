@@ -29,7 +29,6 @@ export const icons = {
   check: P('<path d="m5 12.5 4.5 4.5L19 7.5"/>'),
   x: P('<path d="M6 6l12 12M18 6 6 18"/>'),
   plus: P('<path d="M12 5v14M5 12h14"/>'),
-  wifiOff: P('<path d="M3 3l18 18"/><path d="M8.6 15.6a4.8 4.8 0 0 1 6.1-.5M5.2 12.2A9.6 9.6 0 0 1 10 9.6M14 9.6a9.6 9.6 0 0 1 4.8 2.6M2 8.8a14.4 14.4 0 0 1 4.2-2.6M11 5.1a14.4 14.4 0 0 1 11 3.7"/><path d="M12 19.2h.01"/>'),
   car: null,
 };
 icons.car = icons.body;

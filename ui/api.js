@@ -47,7 +47,7 @@ const mock = {
     version: '0.1.0',
   },
   presets: [
-    { id: 'p1', name: 'Garage nuit', createdAt: Date.now() - 86400e3 * 3, swaps: [] },
+    { id: 'p1', name: 'Exemple', createdAt: Date.now() - 86400e3 * 3, swaps: [] },
   ],
 };
 

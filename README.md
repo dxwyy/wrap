@@ -1,4 +1,6 @@
-# Wrap
+<p align="center"><img src="ui/logo.svg" alt="Logo de Wrap" width="120"></p>
+
+<h1 align="center">Wrap</h1>
 
 *[English version](README.en.md)*
 

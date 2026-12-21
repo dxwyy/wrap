@@ -273,7 +273,7 @@ function slotHtml(kind) {
   const hint = kind === 'owned' ? 'Choisis un item de ton inventaire' : state.owned ? `Choisis un item « ${CAT[state.owned.Category].label} »` : "Choisis d'abord ton item";
   if (!it) {
     return `<button class="slot ${kind} ${active ? 'active' : ''}" data-slot="${kind}">
-      <span class="thumb-mini empty">${ico(kind === 'owned' ? 'plus' : 'swap')}</span>
+      <span class="thumb-mini blank">${ico(kind === 'owned' ? 'plus' : 'swap')}</span>
       <span><div class="step">${step}</div><div class="hint">${hint}</div></span></button>`;
   }
   const r = rarity(it.Quality);

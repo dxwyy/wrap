@@ -22,6 +22,7 @@ use std::collections::{HashMap, HashSet};
 pub const BALL_ID: i64 = -1;
 const BALL_PACKAGE: &str = "GameInfo_Soccar";
 const BALL_TEXTURE: &str = "Ball_Default00_D";
+const BALL_MESH: &str = "Ball_DefaultBall00";
 
 /// Id of the player title in swap records, and the id its records share:
 /// one title is spread over the files of [`title::PACKAGES`].
@@ -51,6 +52,7 @@ fn ball_item() -> &'static Item {
 pub const GAUGE_ID: i64 = -3;
 const GAUGE_PACKAGE: &str = "GFX_Hud";
 const GAUGE_TEXTURE: &str = "BoostMeter_Background";
+const GAUGE_BAR: &str = "BoostMeter_Fill";
 
 /// Class of the objects a title or a picture changes.
 fn changed_class(id: i64) -> &'static str {
@@ -95,6 +97,9 @@ pub struct SwapRecord {
     /// SHA-256 of what Wrap wrote. If the file no longer has it, something
     /// else (usually a game update) replaced it.
     pub sha256_written: String,
+    /// Made since swaps stopped damaging names (missing in older records).
+    #[serde(default)]
+    pub sound: bool,
 }
 
 #[derive(Debug, Default, Serialize, Deserialize)]
@@ -127,6 +132,8 @@ pub struct SwapView {
     pub paint: Option<Paint>,
     pub skin: Option<String>,
     pub state: SwapState,
+    /// Made by an old version whose files were slightly damaged: redo it.
+    pub outdated: bool,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -308,6 +315,7 @@ impl Manager {
                     paint: r.paint.clone(),
                     skin: r.skin.clone(),
                     state: self.file_state_seen(r),
+                    outdated: !r.sound && r.owned_id >= 0 && r.owned_id != r.target_id,
                 })
             })
             .collect();
@@ -470,6 +478,7 @@ impl Manager {
             file: file.clone(),
             applied_at: now_ms(),
             sha256_written: sha256_hex(data),
+            sound: true,
         };
         self.state.swaps.retain(|r| r.file != file || r.owned_id != owned_id);
         self.state.swaps.insert(0, rec.clone());
@@ -484,14 +493,52 @@ impl Manager {
     /// colour texture) on the standard ball. Shown only on this PC.
     pub fn apply_ball_skin(&mut self, png: &[u8], name: &str, game_running: bool) -> Result<SwapRecord> {
         let img = crate::texture::read_png(png)?;
-        self.apply_picture(BALL_ID, BALL_PACKAGE, BALL_TEXTURE, name, game_running, |_| Ok(img))
+        let rec = self.apply_pictures(BALL_ID, BALL_PACKAGE, name, None, game_running, |_| Ok(vec![(BALL_TEXTURE, img)]))?;
+        self.keep_picture(BALL_ID, png)?;
+        Ok(rec)
     }
 
-    /// Puts the user's logo (`png`) behind the boost gauge's number. Shown
-    /// only on this PC.
-    pub fn apply_gauge(&mut self, png: &[u8], name: &str, game_running: bool) -> Result<SwapRecord> {
-        let logo = crate::texture::read_png(png)?;
-        self.apply_picture(GAUGE_ID, GAUGE_PACKAGE, GAUGE_TEXTURE, name, game_running, |back| Ok(crate::texture::gauge_background(&back?, &logo)))
+    /// Boost gauge: a logo behind the number (`png`; `None` leaves the one in
+    /// place) and the colour of the bar (`None` for the game's). Shown only
+    /// on this PC.
+    pub fn apply_gauge(&mut self, png: Option<&[u8]>, name: &str, color: Option<[u8; 3]>, game_running: bool) -> Result<SwapRecord> {
+        let logo = png.map(crate::texture::read_png).transpose()?;
+        let current = self.state.swaps.iter().find(|r| r.owned_id == GAUGE_ID).and_then(|r| r.skin.clone()).unwrap_or_default();
+        let name = if logo.is_some() { name.to_string() } else { current };
+        let paint = color.map(|rgb| Paint { name: "Custom".into(), rgb });
+        let rec = self.apply_pictures(GAUGE_ID, GAUGE_PACKAGE, &name, paint, game_running, |original| {
+            let bar = original(GAUGE_BAR)?;
+            let mut out = vec![(GAUGE_BAR, color.map_or(bar.clone(), |c| crate::texture::recolor_bar(&bar, c)))];
+            if let Some(logo) = &logo {
+                out.push((GAUGE_TEXTURE, crate::texture::gauge_background(&original(GAUGE_TEXTURE)?, logo)));
+            }
+            Ok(out)
+        })?;
+        if let Some(png) = png {
+            self.keep_picture(GAUGE_ID, png)?;
+        }
+        Ok(rec)
+    }
+
+    /// The user's own picture, kept to put it back after a game update.
+    fn picture_path(&self, id: i64) -> PathBuf {
+        self.data_dir.join("pictures").join(if id == BALL_ID { "ball.png" } else { "gauge.png" })
+    }
+
+    fn keep_picture(&self, id: i64, png: &[u8]) -> Result<()> {
+        write_atomic(&self.picture_path(id), png)
+    }
+
+    /// The ball as the game shows it now: its shape and its picture.
+    pub fn ball(&self) -> Result<(crate::mesh::Mesh, Vec<u8>)> {
+        let game = self.game()?;
+        let file = game.find_package(BALL_PACKAGE).ok_or_else(|| Error::msg("Fichier du ballon introuvable dans le jeu."))?;
+        let bytes = game.read_file(&file)?;
+        let pkg = Package::open(&bytes, &file, &self.keys)?;
+        let mesh = crate::mesh::static_mesh(&pkg, BALL_MESH).ok_or_else(|| Error::msg("Forme du ballon non reconnue."))?;
+        let e = pkg.exports.iter().find(|e| pkg.class_of(e) == "Texture2D" && pkg.name(e.name) == BALL_TEXTURE);
+        let img = e.and_then(|e| crate::thumbs::texture_image(&pkg, e, 1024)).ok_or_else(|| Error::msg("Texture du ballon introuvable."))?;
+        Ok((mesh, crate::thumbs::encode_png(&img)?))
     }
 
     /// The boost gauge's background as the game shows it now, as a PNG.
@@ -507,8 +554,17 @@ impl Manager {
         found.and_then(|e| crate::thumbs::texture_image(&pkg, e, u32::MAX)).ok_or_else(|| Error::msg(format!("Texture {texture} introuvable dans {file}.")))
     }
 
-    /// Replaces one texture with what `draw` makes of the original one.
-    fn apply_picture(&mut self, id: i64, package: &str, texture: &str, name: &str, game_running: bool, draw: impl FnOnce(Result<Image>) -> Result<Image>) -> Result<SwapRecord> {
+    /// Replaces textures of a package with what `draw` makes of the original
+    /// ones, which it reads by name. Other changes to the file stay.
+    fn apply_pictures(
+        &mut self,
+        id: i64,
+        package: &str,
+        name: &str,
+        paint: Option<Paint>,
+        game_running: bool,
+        draw: impl FnOnce(&dyn Fn(&str) -> Result<Image>) -> Result<Vec<(&'static str, Image)>>,
+    ) -> Result<SwapRecord> {
         if game_running {
             return Err(Error::GameRunning);
         }
@@ -519,10 +575,12 @@ impl Manager {
         }
         let fresh_backup = self.backups.entry(&file).is_none();
         self.backups.ensure(&game, &file)?;
-        let built = self.backups.original(&file).and_then(|orig| {
-            let img = draw(self.read_texture(&orig, &file, texture))?;
-            let out = crate::texture::replace_texture(&orig, &file, texture, &img, &self.keys)?;
-            self.keep_other_change(&game, &file, id, out)
+        let built = self.backups.original(&file).and_then(|original| {
+            let mut out = game.read_file(&file)?;
+            for (texture, img) in draw(&|texture| self.read_texture(&original, &file, texture))? {
+                out = crate::texture::replace_texture(&out, &file, texture, &img, &self.keys)?;
+            }
+            Ok(out)
         });
         let out = match built {
             Ok(out) => out,
@@ -534,17 +592,17 @@ impl Manager {
             }
         };
         let name: String = name.chars().filter(|c| !c.is_control()).take(80).collect();
-        self.write_swap(&game, id, id, None, Some(name), file, &out)
+        self.write_swap(&game, id, id, paint, Some(name), file, &out)
     }
 
     /// The title and the boost gauge both change the HUD's file, one its
-    /// movies and the other its textures. `out` is that file with only change
-    /// `id`: adds the other one when it is active.
-    fn keep_other_change(&self, game: &GameDir, file: &str, id: i64, out: Vec<u8>) -> Result<Vec<u8>> {
-        if !self.state.swaps.iter().any(|r| r.file == file && r.owned_id != id) {
+    /// movies and the other its textures. `out` is that file with only the
+    /// title: adds the gauge when it is active.
+    fn keep_gauge(&self, game: &GameDir, file: &str, out: Vec<u8>) -> Result<Vec<u8>> {
+        if !self.state.swaps.iter().any(|r| r.file == file && r.owned_id != TITLE_ID) {
             return Ok(out);
         }
-        Ok(copy_objects(&game.read_file(file)?, &out, changed_class(id), &self.keys.all)?)
+        Ok(copy_objects(&game.read_file(file)?, &out, changed_class(TITLE_ID), &self.keys.all)?)
     }
 
     /// Shows `custom` in place of the player title `owned`, in every menu of
@@ -568,7 +626,7 @@ impl Manager {
                 None => game.read_file(&file)?,
             };
             if let Some(out) = title::retitle_package(&original, &file, &self.keys, &title)? {
-                let out = self.keep_other_change(&game, &file, TITLE_ID, out)?;
+                let out = self.keep_gauge(&game, &file, out)?;
                 built.push((file, out));
             }
         }
@@ -644,6 +702,57 @@ impl Manager {
         }
     }
 
+    /// Makes every swap again from the game's present files: after a game
+    /// update, or to renew files written by an older Wrap. Returns how many
+    /// worked, and what failed.
+    pub fn redo_swaps(&mut self, game_running: bool) -> Result<(usize, Vec<String>)> {
+        self.game()?;
+        let mut seen = HashSet::new();
+        let todo: Vec<SwapRecord> = self.state.swaps.iter().rev().filter(|r| seen.insert(r.id.clone())).cloned().collect();
+        if todo.iter().any(|r| r.owned_id == TITLE_ID) && game_running {
+            return Err(Error::GameRunning);
+        }
+        // The backup of a file the game replaced is from before the update.
+        let stale: HashSet<String> = self.state.swaps.iter().filter(|r| self.file_state(r) == SwapState::Overwritten).map(|r| r.file.clone()).collect();
+        for file in &stale {
+            self.backups.forget(file)?;
+        }
+        self.state.swaps.retain(|r| !stale.contains(&r.file));
+        self.save()?;
+        let (mut ok, mut errors) = (0, Vec::new());
+        for r in todo {
+            match self.redo(&r, stale.contains(&r.file)) {
+                Ok(()) => ok += 1,
+                Err(e) => errors.push(format!("{} : {e}", self.item(r.owned_id).map(|i| i.product.clone()).unwrap_or_default())),
+            }
+        }
+        Ok((ok, errors))
+    }
+
+    fn redo(&mut self, r: &SwapRecord, stale: bool) -> Result<()> {
+        let label = r.skin.clone().unwrap_or_default();
+        match r.owned_id {
+            TITLE_ID => {
+                let (owned, custom) = label.split_once(" → ").ok_or_else(|| Error::msg("titre illisible"))?;
+                self.apply_title(owned, custom, r.paint.as_ref().map_or([255; 3], |p| p.rgb), false)
+            }
+            BALL_ID | GAUGE_ID => {
+                let png = std::fs::read(self.picture_path(r.owned_id)).ok();
+                let bare = r.owned_id == GAUGE_ID && label.is_empty(); // only the bar's colour
+                if png.is_none() && !bare {
+                    // Applied before Wrap kept a copy of the picture.
+                    return if stale { Err(Error::msg("choisis à nouveau ton image")) } else { Ok(()) };
+                }
+                match r.owned_id {
+                    BALL_ID => self.apply_ball_skin(&png.unwrap_or_default(), &label, false)?,
+                    _ => self.apply_gauge(png.as_deref().filter(|_| !bare), &label, r.paint.as_ref().map(|p| p.rgb), false)?,
+                };
+                Ok(())
+            }
+            _ => self.apply(r.owned_id, Some(r.target_id), r.paint.clone(), false).map(|_| ()),
+        }
+    }
+
     /// Forgets swaps whose file was replaced or reverted outside Wrap.
     /// Writes nothing to the game.
     pub fn dismiss_changes(&mut self) -> Result<usize> {
@@ -705,6 +814,10 @@ impl Manager {
             }
         }
         self.presets.add(&p.name, p.swaps)
+    }
+
+    pub fn preset_code(&self, id: &str) -> Result<String> {
+        crate::presets::to_code(self.presets.get(id).ok_or_else(|| Error::msg("preset introuvable"))?)
     }
 
     pub fn export_preset(&self, id: &str) -> Result<String> {

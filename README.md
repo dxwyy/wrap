@@ -18,7 +18,10 @@ Wrap est open source, se met à jour tout seul depuis ce dépôt (c'est sa **seu
 - **Swaps cosmétiques** : roues, boosts, goal explosions, trails, antennes, toppers, décals, bannières et bordures d'avatar. Les voitures peuvent être peintes, mais pas remplacées par une autre.
 - **Versions peintes** : la version peinte officielle de chaque item est dans la liste, comme un item à part (la traînée Classic en noir, une jante en Blanc titane…). Wrap applique les règles et les couleurs que le jeu a prévues pour cet item. Une couleur libre est aussi possible, et les items sans version peinte, comme l'Alpha Boost, sont recolorés directement. La peinture de ton propre item dans l'inventaire ne déteint plus sur l'item affiché à sa place.
 - **Texture de ballon** : mets ta propre image sur le ballon standard, en PNG ou depuis le `item.json` d'un pack de textures fait pour BakkesMod. L'image est rangée entière dans le fichier du ballon, et le cache de textures partagé du jeu n'est jamais modifié.
-- **Logo dans la jauge de boost** : mets ton image (PNG, JPG ou WebP) derrière le chiffre du boost. Seul le fond de la jauge change dans le fichier du HUD.
+- **Aperçu 3D du ballon** : ta texture sur la vraie forme du ballon, lue dans ton jeu, avant de l'appliquer.
+- **Refaire mes swaps** : après une mise à jour du jeu, un clic réapplique tous tes swaps sur les nouveaux fichiers.
+- **Favoris**, et **presets partagés par un code** à coller dans un message.
+- **Jauge de boost** : mets ton image (PNG, JPG ou WebP) derrière le chiffre du boost, et la barre dans la couleur de ton choix. Seules des images changent dans le fichier du HUD.
 - **Titre personnalisé** (expérimental) : affiche le texte de ton choix, avec un halo néon de la couleur de ton choix, à la place d'un de tes titres. Toi seul le vois. Contrairement aux swaps, il modifie l'interface du jeu (13 fichiers, dont `Startup.upk`), ce qui est plus risqué.
 - **Recherche tolérante aux fautes** sur 8 259 items, avec filtres par catégorie et par rareté. Les décals peuvent être limités à la voiture concernée.
 - **Images des items** lues directement dans ton installation du jeu, jamais téléchargées.
@@ -60,7 +63,7 @@ Wrap utilise WebView2, déjà présent sur Windows 10 et 11 à jour. L'installeu
 
 ### Après une mise à jour du jeu
 
-Une mise à jour remplace souvent les fichiers modifiés par des versions neuves. Wrap le détecte au démarrage et affiche un bandeau. Les swaps concernés ne sont plus actifs : **Oublier ces swaps** les retire de la liste, sans toucher au jeu. Wrap ne remet jamais une ancienne sauvegarde par-dessus un fichier plus récent : ça rétrograderait le fichier et pourrait faire planter le jeu.
+Une mise à jour remplace souvent les fichiers modifiés par des versions neuves. Wrap le détecte au démarrage et affiche un bandeau. Les swaps concernés ne sont plus actifs : **Refaire mes swaps** les réapplique tous sur les nouveaux fichiers, et **Oublier ces swaps** les retire de la liste, sans toucher au jeu. Wrap ne remet jamais une ancienne sauvegarde par-dessus un fichier plus récent : ça rétrograderait le fichier et pourrait faire planter le jeu.
 
 ## Pourquoi c'est safe
 

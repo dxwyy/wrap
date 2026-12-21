@@ -18,7 +18,10 @@ Wrap is open source, updates itself from this repository (its **only network con
 - **Cosmetic swaps**: wheels, boosts, goal explosions, trails, antennas, toppers, decals, banners and avatar borders. Cars can be painted, but not replaced by another car.
 - **Painted versions**: each item's official painted version is in the list as an item of its own (the Classic trail in Black, a wheel in Titanium White…). Wrap applies the rules and colours the game sets for that item. Any custom colour works too, and items without a painted version, such as Gold Rush ("Alpha Boost"), are recoloured directly. The inventory paint of your own item no longer bleeds onto the item shown in its place.
 - **Ball texture**: put your own picture on the standard ball, as a PNG or from the `item.json` of a texture pack made for BakkesMod. The picture is stored whole in the ball's package; the game's shared texture cache is never changed.
-- **Logo in the boost gauge**: put your picture (PNG, JPG or WebP) behind the boost number. Only the gauge's background changes in the HUD's file.
+- **3D ball preview**: your texture on the ball's own shape, read from your game, before you apply it.
+- **Redo my swaps**: after a game update, one click applies all your swaps again on the new files.
+- **Favourites**, and **presets shared as a code** to paste in a message.
+- **Boost gauge**: put your picture (PNG, JPG or WebP) behind the boost number, and the bar in the colour of your choice. Only pictures change in the HUD's file.
 - **Custom title** (experimental): shows the text of your choice, with a neon glow in the colour of your choice, in place of one of your titles. Only you see it. Unlike swaps, it changes the game's interface (13 files, `Startup.upk` included), which is riskier.
 - **Typo-tolerant search** across 8,259 items, with category and rarity filters. Decals can be limited to their car.
 - **Item pictures** read from your own game install, never downloaded.
@@ -62,7 +65,7 @@ Wrap uses WebView2, already present on up-to-date Windows 10 and 11. The install
 
 ### After a game update
 
-An update often replaces changed files with new versions. Wrap detects this on start and shows a banner. Those swaps are no longer active: **Oublier ces swaps** removes them from the list without touching the game. Wrap never writes an old backup over a newer file, since that would downgrade it and could crash the game.
+An update often replaces changed files with new versions. Wrap detects this on start and shows a banner. Those swaps are no longer active: **Refaire mes swaps** applies them all again on the new files, and **Oublier ces swaps** removes them from the list without touching the game. Wrap never writes an old backup over a newer file, since that would downgrade it and could crash the game.
 
 ## Why it is safe
 

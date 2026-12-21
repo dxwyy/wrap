@@ -16,8 +16,13 @@ const real = {
   detectGame: () => call('detect_game'),
   chooseGameDir: () => call('choose_game_dir'),
   applySwap: (ownedId, targetId, paint) => call('apply_swap', { ownedId, targetId, paint }),
+  pickBallSkin: () => call('pick_ball_skin'),
   applyBallSkin: () => call('apply_ball_skin'),
-  applyGauge: (name, png) => call('apply_gauge', { name, png }),
+  ballModel: () => call('ball_model'),
+  redoSwaps: () => call('redo_swaps'),
+  presetCode: (presetId) => call('preset_code', { presetId }),
+  importCode: (code) => call('import_code', { code }),
+  applyGauge: (name, png, color) => call('apply_gauge', { name, png, color }),
   gaugePicture: () => call('gauge_picture'),
   applyTitle: (owned, custom, color) => call('apply_title', { owned, custom, color }),
   setTheme: (theme) => call('set_theme', { theme }),
@@ -104,6 +109,26 @@ function swapRecord(o, t, at = Date.now()) {
   };
 }
 
+// Stand-ins for the ball read from the game: a sphere, and a striped picture.
+function demoSphere(n = 32) {
+  const [positions, uvs, indices] = [[], [], []];
+  for (let i = 0; i <= n; i++) for (let j = 0; j <= n; j++) {
+    const [a, b] = [(i / n) * Math.PI, (j / n) * 2 * Math.PI];
+    positions.push(Math.sin(a) * Math.cos(b), Math.sin(a) * Math.sin(b), Math.cos(a));
+    uvs.push(j / n, i / n);
+    if (i < n && j < n) { const k = i * (n + 1) + j; indices.push(k, k + n + 1, k + 1, k + 1, k + n + 1, k + n + 2); }
+  }
+  return { positions, normals: positions, uvs, indices };
+}
+
+function demoBall(a, b) {
+  const c = document.createElement('canvas');
+  c.width = c.height = 256;
+  const x = c.getContext('2d');
+  for (let i = 0; i < 64; i++) { x.fillStyle = (i + (i >> 3)) % 2 ? a : b; x.fillRect((i % 8) * 32, (i >> 3) * 32, 32, 32); }
+  return c.toDataURL();
+}
+
 const mockApi = {
   async getStatus() { if (!mock.seeded) { mock.seeded = true; await seed(); } await wait(120); return structuredClone(mock.status); },
   listItems: items,
@@ -124,6 +149,22 @@ const mockApi = {
     mock.status.swaps.unshift(rec);
     return rec;
   },
+  async pickBallSkin() { await wait(200); return { name: 'udg', picture: demoBall('#ff4d6d', '#1c1c1e') }; },
+  async ballModel() { await wait(150); return { mesh: demoSphere(), picture: demoBall('#d8d8dc', '#8e8e93') }; },
+  async redoSwaps() {
+    ensureGame();
+    await wait(900);
+    mock.status.changedFiles = [];
+    mock.status.swaps.forEach((s) => { s.outdated = false; });
+    return [mock.status.swaps.length, []];
+  },
+  async presetCode(id) { return `WRAP-${btoa(id)}eNqrVkrLL8pNLFGyUlIqTi0qS1WyMtRRKkssVrJSio-OBQA`; },
+  async importCode(code) {
+    if (!code.startsWith('WRAP-')) throw new Error("Ce code n'est pas valide. Copie-le en entier, de WRAP- jusqu'à la fin.");
+    const p = { id: `p${Date.now()}`, name: 'Preset partagé', createdAt: Date.now(), swaps: structuredClone(mock.presets[0]?.swaps || []) };
+    mock.presets.unshift(p);
+    return p;
+  },
   async applyBallSkin() {
     ensureGame();
     await wait(600);
@@ -133,13 +174,14 @@ const mockApi = {
     mock.status.swaps.unshift(rec);
     return rec;
   },
-  async applyGauge(name, png) {
+  async applyGauge(name, png, color) {
     ensureGame();
     await wait(600);
     const gauge = { ID: -3, Product: 'Jauge de boost', Slot: 'Gauge', Category: 'gauge', Quality: null, AssetPackage: 'GFX_Hud' };
+    const before = mock.status.swaps.find((s) => s.owned.ID === -3);
     mock.status.swaps = mock.status.swaps.filter((s) => s.owned.ID !== -3);
-    mock.status.swaps.unshift({ ...swapRecord(gauge, gauge), file: 'GFX_Hud_SF.upk', skin: name });
-    mock.gauge = `data:image/png;base64,${png}`;
+    mock.status.swaps.unshift({ ...swapRecord(gauge, gauge), file: 'GFX_Hud_SF.upk', skin: png ? name : before?.skin || '', paint: color && { name: 'Custom', rgb: color } });
+    if (png) mock.gauge = `data:image/png;base64,${png}`;
   },
   async gaugePicture() { return mock.status.swaps.some((s) => s.owned.ID === -3) ? mock.gauge : null; },
   async applyTitle(owned, custom, color) {

@@ -370,7 +370,7 @@ fn gauge_logo_and_title_live_together() {
     let own = parts();
     let logo = wrap_core::thumbs::encode_png(&wrap_core::thumbs::Image { width: 300, height: 300, rgba: [0, 120, 255, 255].repeat(300 * 300) }).unwrap();
 
-    m.apply_gauge(&logo, "logo", false).unwrap();
+    m.apply_gauge(Some(&logo), "logo", None, false).unwrap();
     let gauge = parts();
     assert!(gauge.0 == own.0 && gauge.1 != own.1);
     assert_eq!(gauge.1.len(), own.1.len());
@@ -394,10 +394,82 @@ fn gauge_logo_and_title_live_together() {
     assert_eq!((m.status(false).swaps.len(), m.status(false).changed_files.len()), (1, 0));
 
     // The other way round: gauge over a title, undo the title first.
-    m.apply_gauge(&logo, "logo", false).unwrap();
+    m.apply_gauge(Some(&logo), "logo", None, false).unwrap();
     assert!(parts() == (title.0, gauge.1.clone()));
     m.revert_swap("title", false).unwrap();
     assert!(parts() == gauge);
     m.restore_all(false).unwrap();
     assert_eq!(snapshot(&cooked), before, "byte-for-byte original after restore");
+}
+
+/// After a game update every swap is made again from the new files; swaps
+/// written by an older Wrap are renewed the same way.
+#[test]
+fn swaps_are_made_again_after_a_game_update() {
+    let Some(dir) = std::env::var_os("WRAP_SAMPLE_DIR").map(std::path::PathBuf::from) else { return };
+    let files = ["Skin_Galacticgate_SF.upk", "Skin_bartees_SF.upk", "GameInfo_Soccar_SF.upk", "GFX_Hud_SF.upk"];
+    if files.iter().any(|f| !dir.join(f).is_file()) {
+        eprintln!("{files:?} not all in WRAP_SAMPLE_DIR: skipped");
+        return;
+    }
+    let tmp = tempfile::tempdir().unwrap();
+    let cooked = tmp.path().join("rocketleague/TAGame/CookedPCConsole");
+    fs::create_dir_all(&cooked).unwrap();
+    for f in ["TAGame.upk", "Engine.upk"] {
+        fs::write(cooked.join(f), b"x").unwrap();
+    }
+    for f in files {
+        fs::copy(dir.join(f), cooked.join(f)).unwrap();
+    }
+    let keys = KeyRing::load(wrap_core::BUNDLED_KEYS, wrap_core::BUNDLED_KEYS_MAP);
+    let items = wrap_core::load_items(wrap_core::BUNDLED_ITEMS).unwrap();
+    let id = |p: &str| items.iter().find(|i| i.asset_package == p).unwrap().id;
+    let (neural, affluenter) = (id("Skin_Galacticgate"), id("Skin_bartees"));
+    let data = tmp.path().join("data");
+    let open = || {
+        let mut m = Manager::open(&data, items.clone(), keys.clone()).unwrap();
+        m.set_game_path(&cooked).unwrap();
+        m
+    };
+    let mut m = open();
+    let png = |rgb: [u8; 3]| wrap_core::thumbs::encode_png(&wrap_core::thumbs::Image { width: 64, height: 64, rgba: [rgb[0], rgb[1], rgb[2], 255].repeat(64 * 64) }).unwrap();
+
+    // The ball's shape comes with its picture.
+    let (mesh, _) = m.ball().unwrap();
+    assert_eq!((mesh.positions.len(), mesh.normals.len(), mesh.uvs.len()), (2522 * 3, 2522 * 3, 2522 * 2));
+    assert_eq!(mesh.indices.len(), 13248);
+    assert!(mesh.uvs.iter().all(|v| (-0.01..=1.01).contains(v)), "texture positions in range");
+
+    m.apply_swap(neural, affluenter, false).unwrap();
+    m.apply_ball_skin(&png([255, 0, 0]), "rouge", false).unwrap();
+    m.apply_gauge(None, "", Some([0, 120, 255]), false).unwrap(); // the bar alone
+    m.apply_gauge(Some(&png([0, 255, 0])), "vert", Some([0, 120, 255]), false).unwrap();
+    m.apply_gauge(None, "", Some([255, 0, 200]), false).unwrap(); // new colour, same logo
+    let gauge = m.status(false).swaps.into_iter().find(|s| s.owned.id == wrap_core::manager::GAUGE_ID).unwrap();
+    assert_eq!((gauge.skin.as_deref(), gauge.paint.unwrap().rgb), (Some("vert"), [255, 0, 200]));
+    let applied = snapshot(&cooked);
+
+    // An older record: same file, no mark that it is sound.
+    drop(m);
+    let state = fs::read_to_string(data.join("state.json")).unwrap();
+    fs::write(data.join("state.json"), state.replace("\"sound\": true", "\"sound\": false")).unwrap();
+    let mut m = open();
+    assert_eq!(m.status(false).swaps.iter().filter(|s| s.outdated).count(), 1, "only the item swap");
+
+    // The update puts every file back, one of them changed.
+    for f in files {
+        fs::copy(dir.join(f), cooked.join(f)).unwrap();
+    }
+    let mut newer = fs::read(dir.join(files[0])).unwrap();
+    newer.push(0);
+    fs::write(cooked.join(files[0]), &newer).unwrap();
+    assert_eq!(m.status(false).changed_files.len(), 3);
+
+    let (ok, errors) = m.redo_swaps(false).unwrap();
+    assert_eq!((ok, errors), (3, vec![]));
+    let s = m.status(false);
+    assert!(s.changed_files.is_empty() && s.swaps.iter().all(|s| !s.outdated));
+    assert_eq!(snapshot(&cooked), applied, "the same swaps as before the update");
+    m.restore_all(false).unwrap();
+    assert_eq!(fs::read(cooked.join(files[0])).unwrap(), newer, "back to the updated file, not the old one");
 }

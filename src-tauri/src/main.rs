@@ -21,6 +21,20 @@ const GAME_EXE: &str = "RocketLeague.exe";
 struct App {
     core: Mutex<Manager>,
     sys: Mutex<System>,
+    /// Ball picture chosen and shown, not applied yet: PNG and name.
+    skin: Mutex<Option<(Vec<u8>, String)>>,
+}
+
+#[derive(serde::Serialize)]
+struct Picked {
+    name: String,
+    picture: String,
+}
+
+#[derive(serde::Serialize)]
+struct Ball {
+    mesh: wrap_core::mesh::Mesh,
+    picture: String,
 }
 
 type Res<T> = Result<T, String>;
@@ -81,13 +95,38 @@ fn apply_swap(app: State<App>, owned_id: i64, target_id: Option<i64>, paint: Opt
 /// Puts a picture chosen by the user on the standard ball: a PNG, or the
 /// item.json of a custom texture pack. Returns None when the user cancels.
 #[tauri::command]
-async fn apply_ball_skin(handle: tauri::AppHandle, app: State<'_, App>) -> Res<Option<SwapRecord>> {
+async fn pick_ball_skin(handle: tauri::AppHandle, app: State<'_, App>) -> Res<Option<Picked>> {
     let Some(src) = handle.dialog().file().set_title("Texture du ballon").add_filter("Texture (PNG) ou item.json", &["png", "json"]).blocking_pick_file() else {
         return Ok(None);
     };
     let path = src.into_path().map_err(err)?;
     let (png, name) = wrap_core::texture::load_skin(&path).map_err(err)?;
-    app.core().apply_ball_skin(&png, &name, false).map(Some).map_err(err)
+    let small = wrap_core::texture::read_png(&png).and_then(|img| wrap_core::texture::preview_png(&img)).map_err(err)?;
+    *app.skin.lock().unwrap() = Some((png, name.clone()));
+    Ok(Some(Picked { name, picture: wrap_core::thumbs::data_url(&small) }))
+}
+
+/// Puts the picture just chosen on the ball.
+#[tauri::command]
+async fn apply_ball_skin(app: State<'_, App>) -> Res<SwapRecord> {
+    let (png, name) = app.skin.lock().unwrap().clone().ok_or("Choisis d'abord une image.")?;
+    let rec = app.core().apply_ball_skin(&png, &name, false).map_err(err)?;
+    *app.skin.lock().unwrap() = None;
+    Ok(rec)
+}
+
+/// Shape and present picture of the ball, read from the user's game.
+#[tauri::command]
+async fn ball_model(app: State<'_, App>) -> Res<Ball> {
+    let (mesh, png) = app.core().ball().map_err(err)?;
+    Ok(Ball { mesh, picture: wrap_core::thumbs::data_url(&png) })
+}
+
+/// Makes every swap again. Returns how many worked and what failed.
+#[tauri::command]
+async fn redo_swaps(app: State<'_, App>) -> Res<(usize, Vec<String>)> {
+    let running = app.game_running();
+    app.core().redo_swaps(running).map_err(err)
 }
 
 /// Title bar colour; anything but "light" or "dark" follows Windows.
@@ -106,12 +145,12 @@ fn list_paints() -> Vec<Paint> {
     wrap_core::paint::PAINTS.iter().map(|(n, rgb)| Paint { name: n.to_string(), rgb: *rgb }).collect()
 }
 
-/// Puts a logo behind the boost gauge. `png` is base64: the page turns any
+/// Puts a logo behind the boost gauge and colours its bar. `png` is base64: the page turns any
 /// picture the user picks into a PNG.
 #[tauri::command]
-async fn apply_gauge(app: State<'_, App>, name: String, png: String) -> Res<SwapRecord> {
-    let png = wrap_core::texture::from_base64(&png).map_err(err)?;
-    app.core().apply_gauge(&png, &name, false).map_err(err)
+async fn apply_gauge(app: State<'_, App>, name: String, png: Option<String>, color: Option<[u8; 3]>) -> Res<SwapRecord> {
+    let png = png.map(|p| wrap_core::texture::from_base64(&p)).transpose().map_err(err)?;
+    app.core().apply_gauge(png.as_deref(), &name, color, false).map_err(err)
 }
 
 #[tauri::command]
@@ -163,6 +202,16 @@ fn apply_preset(app: State<App>, preset_id: String) -> Res<usize> {
 #[tauri::command]
 fn delete_preset(app: State<App>, preset_id: String) -> Res<()> {
     app.core().presets.delete(&preset_id).map_err(err)
+}
+
+#[tauri::command]
+fn preset_code(app: State<App>, preset_id: String) -> Res<String> {
+    app.core().preset_code(&preset_id).map_err(err)
+}
+
+#[tauri::command]
+fn import_code(app: State<App>, code: String) -> Res<Preset> {
+    app.core().import_preset(&code).map_err(err)
 }
 
 #[tauri::command]
@@ -238,7 +287,7 @@ fn main() {
             let _ = core.ensure_game();
             let sys = System::new().map_err(|e| format!("process list: {e}"))?;
             app.manage(update::Notice::default());
-            app.manage(App { core: Mutex::new(core), sys: Mutex::new(sys) });
+            app.manage(App { core: Mutex::new(core), sys: Mutex::new(sys), skin: Mutex::default() });
             update::start(app.handle().clone());
             Ok(())
         })
@@ -248,7 +297,12 @@ fn main() {
             detect_game,
             choose_game_dir,
             apply_swap,
+            pick_ball_skin,
             apply_ball_skin,
+            ball_model,
+            redo_swaps,
+            preset_code,
+            import_code,
             apply_title,
             apply_gauge,
             gauge_picture,

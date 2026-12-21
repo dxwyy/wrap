@@ -1,11 +1,16 @@
 // Wrap — GPL-3.0-only.
-//! Named sets of swaps, saved locally and shareable as JSON.
+//! Named sets of swaps, saved locally and shareable as JSON or as a code to
+//! paste in a message.
 
 use crate::{now_ms, write_atomic, Error, Result};
+use base64::engine::{general_purpose::URL_SAFE_NO_PAD, Engine};
 use serde::{Deserialize, Serialize};
+use std::io::{Read, Write};
 use std::path::PathBuf;
 
 pub const FORMAT: &str = "wrap-preset";
+/// Start of a code: the exported JSON without item names, zlib, base64.
+const CODE: &str = "WRAP-";
 const MAX_NAME: usize = 60;
 const MAX_SWAPS: usize = 500;
 const MAX_IMPORT_BYTES: usize = 1024 * 1024;
@@ -100,23 +105,43 @@ struct ExportFile {
 #[serde(rename_all = "camelCase")]
 struct ExportSwap {
     owned_id: i64,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     owned: Option<String>,
     target_id: i64,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     target: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     paint: Option<crate::paint::Paint>,
 }
 
-pub fn to_export(p: &Preset, name_of: impl Fn(i64) -> Option<String>) -> Result<String> {
-    let f = ExportFile {
+fn export_file(p: &Preset, name_of: impl Fn(i64) -> Option<String>) -> ExportFile {
+    ExportFile {
         format: FORMAT.into(),
         version: 1,
         name: p.name.clone(),
         swaps: p.swaps.iter().map(|s| ExportSwap { owned_id: s.owned_id, owned: name_of(s.owned_id), target_id: s.target_id, target: name_of(s.target_id), paint: s.paint.clone() }).collect(),
-    };
-    serde_json::to_string_pretty(&f).map_err(|e| Error::msg(e.to_string()))
+    }
+}
+
+pub fn to_export(p: &Preset, name_of: impl Fn(i64) -> Option<String>) -> Result<String> {
+    serde_json::to_string_pretty(&export_file(p, name_of)).map_err(|e| Error::msg(e.to_string()))
+}
+
+pub fn to_code(p: &Preset) -> Result<String> {
+    let json = serde_json::to_vec(&export_file(p, |_| None)).map_err(|e| Error::msg(e.to_string()))?;
+    let mut z = flate2::write::ZlibEncoder::new(Vec::new(), flate2::Compression::best());
+    z.write_all(&json)?;
+    Ok(format!("{CODE}{}", URL_SAFE_NO_PAD.encode(z.finish()?)))
+}
+
+fn from_code(code: &str) -> Result<String> {
+    let bad = || Error::msg("Ce code n'est pas valide. Copie-le en entier, de WRAP- jusqu'à la fin.");
+    // Messages may cut a long code into lines.
+    let text: String = code.chars().filter(|c| !c.is_whitespace()).collect();
+    let z = URL_SAFE_NO_PAD.decode(text).map_err(|_| bad())?;
+    let mut json = String::new();
+    flate2::read::ZlibDecoder::new(&z[..]).take(MAX_IMPORT_BYTES as u64 + 1).read_to_string(&mut json).map_err(|_| bad())?;
+    Ok(json)
 }
 
 pub struct Imported {
@@ -124,7 +149,10 @@ pub struct Imported {
     pub swaps: Vec<PresetSwap>,
 }
 
-pub fn parse_export(json: &str) -> Result<Imported> {
+/// Reads a preset from its JSON or its code.
+pub fn parse_export(text: &str) -> Result<Imported> {
+    let from_code = text.trim().strip_prefix(CODE).filter(|_| text.len() <= MAX_IMPORT_BYTES).map(from_code).transpose()?;
+    let json = from_code.as_deref().unwrap_or(text);
     if json.len() > MAX_IMPORT_BYTES {
         return Err(Error::msg("Fichier trop gros pour être un preset."));
     }
@@ -149,6 +177,27 @@ mod tests {
         let back = parse_export(&json).unwrap();
         assert_eq!(back.name, "Nuit");
         assert_eq!(back.swaps, p.swaps);
+    }
+
+    #[test]
+    fn code_roundtrip_survives_a_message() {
+        let paint = |n: &str| Some(crate::paint::Paint { name: n.into(), rgb: [1, 2, 3] });
+        let swaps: Vec<PresetSwap> = (0..12).map(|i| PresetSwap { owned_id: 20 + i, target_id: 4000 + i * 7, paint: paint("Cobalt").filter(|_| i % 2 == 0) }).collect();
+        let p = Preset { id: "p1".into(), name: "Été à deux".into(), created_at: 1, swaps };
+        let code = to_code(&p).unwrap();
+        assert!(code.starts_with("WRAP-") && code.len() < 400, "{} {code}", code.len());
+        let back = parse_export(&format!("  {}\n{} ", &code[..60], &code[60..])).unwrap();
+        assert_eq!((back.name, back.swaps), (p.name, p.swaps));
+        for cut in ["WRAP-", "WRAP-abc", &code[..code.len() / 2]] {
+            assert!(parse_export(cut).is_err());
+        }
+    }
+
+    #[test]
+    fn a_code_cannot_unpack_without_limit() {
+        let mut z = flate2::write::ZlibEncoder::new(Vec::new(), flate2::Compression::best());
+        z.write_all(&vec![b' '; 50 * MAX_IMPORT_BYTES]).unwrap();
+        assert!(parse_export(&format!("{CODE}{}", URL_SAFE_NO_PAD.encode(z.finish().unwrap()))).is_err());
     }
 
     #[test]

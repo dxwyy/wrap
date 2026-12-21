@@ -350,6 +350,14 @@ mod tests {
     }
 
     #[test]
+    fn bar_takes_the_colour_and_keeps_white_lines() {
+        let bar = Image { width: 3, height: 1, rgba: vec![255, 128, 0, 200, 255, 255, 255, 255, 0, 0, 0, 0] };
+        let blue = recolor_bar(&bar, [0, 100, 255]);
+        assert_eq!(&blue.rgba[..4], &[0, 100, 255, 200]);
+        assert_eq!(&blue.rgba[4..], &bar.rgba[4..]);
+    }
+
+    #[test]
     fn texture_pack_reads_its_diffuse_and_stays_in_its_folder() {
         let tmp = tempfile::tempdir().unwrap();
         let pack = tmp.path().join("udg");
@@ -430,6 +438,36 @@ pub fn gauge_background(back: &Image, logo: &Image) -> Image {
         }
     }
     out
+}
+
+/// The boost bar in another colour. Its orange-to-yellow shading becomes a
+/// shading of `color`; its white lines stay white.
+pub fn recolor_bar(bar: &Image, color: [u8; 3]) -> Image {
+    let mut out = bar.clone();
+    for p in out.rgba.chunks_exact_mut(4) {
+        let [r, g, b] = [p[0], p[1], p[2]].map(|v| v as f32 / 255.0);
+        let (hi, lo) = (r.max(g).max(b), r.min(g).min(b));
+        if hi == 0.0 {
+            continue;
+        }
+        let colored = (hi - lo) / hi;
+        let light = 0.35 * (g / hi - 0.5).clamp(0.0, 0.5) * 2.0; // yellow end: lighter
+        for c in 0..3 {
+            let own = color[c] as f32 / 255.0;
+            let shade = own + (1.0 - own) * light;
+            p[c] = ((1.0 + (shade - 1.0) * colored) * hi * 255.0).round() as u8;
+        }
+    }
+    out
+}
+
+/// A copy small enough to show in the app, as a PNG.
+pub fn preview_png(img: &Image) -> Result<Vec<u8>> {
+    let mut img = img.clone();
+    while img.width.max(img.height) > 1024 {
+        img = half(&img);
+    }
+    crate::thumbs::encode_png(&img)
 }
 
 // ------------------------------------------------------------ ball skins --

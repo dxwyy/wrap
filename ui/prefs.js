@@ -2,7 +2,7 @@
 // is drawn, so a light theme does not flash black on start.
 window.prefs = (() => {
   const KEY = 'wrap-prefs';
-  const values = { theme: 'dark', accent: 'blue', size: 'medium', calm: false, painted: true, sameCar: true };
+  const values = { theme: 'dark', accent: 'blue', size: 'medium', calm: false, painted: true, sameCar: true, favourites: [] };
   try { Object.assign(values, JSON.parse(localStorage.getItem(KEY))); } catch { /* unreadable: keep the defaults */ }
 
   const systemLight = matchMedia('(prefers-color-scheme: light)');

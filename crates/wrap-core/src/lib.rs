@@ -6,6 +6,7 @@ pub mod backup;
 pub mod detect;
 pub mod guard;
 pub mod manager;
+pub mod mesh;
 pub mod official;
 pub mod official_table;
 pub mod paint;

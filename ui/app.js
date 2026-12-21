@@ -16,6 +16,7 @@ const CATEGORIES = [
   { id: 'avatar_border', label: 'Bordures' },
 ];
 const CAT = Object.fromEntries(CATEGORIES.map((c) => [c.id, c]));
+CAT.ball = { id: 'ball', label: 'Ballon' };
 
 // Light tints so the rarity label stays readable on the dark tiles.
 const RARITY = {
@@ -422,6 +423,7 @@ function renderView() {
   if (v === 'catalog') return renderCatalog();
   if (v === 'swaps') return renderSwaps();
   if (v === 'presets') return renderPresets();
+  if (v === 'ball') return renderBall();
 }
 
 function setTitle(title, sub) {
@@ -528,18 +530,36 @@ function renderSwaps() {
       return `<div class="row-card" data-swap="${s.id}">
         <div class="pill-item">${thumbMini(s.owned)}<div><div class="n">${esc(s.owned.Product)}</div><div class="s">${CAT[s.owned.Category].label}</div></div></div>
         <span class="arrow">${icons.arrow}</span>
-        <div class="pill-item">${thumbMini(s.target)}<div><div class="n">${esc(s.target.Product)}${s.paint ? ` <span class="paint-chip"><span class="rdot" data-bg="${hex(s.paint.rgb)}"></span>${esc(paintLabel(s.paint))}</span>` : ''}</div><div class="s">${esc(s.file)}</div></div></div>
+        ${s.skin != null ? `<div class="pill-item"><span class="thumb-mini">${icons.upload_img}</span><div><div class="n">${esc(s.skin)}</div><div class="s">${esc(s.file)}</div></div></div>` : `<div class="pill-item">${thumbMini(s.target)}<div><div class="n">${esc(s.target.Product)}${s.paint ? ` <span class="paint-chip"><span class="rdot" data-bg="${hex(s.paint.rgb)}"></span>${esc(paintLabel(s.paint))}</span>` : ''}</div><div class="s">${esc(s.file)}</div></div></div>`}
         <div class="end">
           <span class="status ${changed ? 'changed' : ''}">${changed ? ico('alert') + 'Remplacé par une mise à jour' : relTime(s.appliedAt)}</span>
           <button class="btn sm" data-act="revert" data-id="${s.id}" ${blocked ? 'disabled' : ''}>${ico('undo')}Annuler</button>
         </div></div>`;
     }).join('')}</div>`;
   paintMinis(view);
-  wantThumbs(swaps.flatMap((s) => [s.owned.ID, s.target.ID]));
+  wantThumbs(swaps.flatMap((s) => [s.owned.ID, s.target.ID]).filter((id) => id >= 0));
 }
 
 function paintMinis(root) {
   applyVars(root);
+}
+
+function renderBall() {
+  setTitle('Ballon', 'Mets ta propre texture sur le ballon standard. Toi seul la vois, comme les autres swaps.');
+  const view = $('#view');
+  const cur = state.status.swaps.find((s) => s.skin != null);
+  const blocked = !state.status.game.valid;
+  view.innerHTML = `<div class="ball-card">
+      <div class="ball-icon">${icons.ball}</div>
+      <div class="ball-body">
+        <div class="n">${cur ? `Texture active : ${esc(cur.skin)}` : 'Ballon d’origine'}</div>
+        <div class="s">Choisis une image PNG faite pour la texture du ballon standard (2048×2048), ou le fichier <code>item.json</code> d’un pack de textures pour BakkesMod. Elle s’applique dans les modes classiques (1v1, 2v2, 3v3).</div>
+        <div class="ball-actions">
+          <button class="btn primary" data-act="ball-skin" ${blocked ? 'disabled' : ''}>${icons.upload_img}${cur ? 'Changer de texture' : 'Importer une texture'}</button>
+          ${cur ? `<button class="btn" data-act="revert" data-id="${cur.id}">${ico('undo')}Ballon d’origine</button>` : ''}
+        </div>
+      </div>
+    </div>`;
 }
 
 function renderPresets() {
@@ -628,8 +648,10 @@ const actions = {
     const row = btn.closest('.row-card');
     await withLoading(btn, async () => {
       await api.revertSwap(btn.dataset.id);
-      row.classList.add('leaving');
-      await new Promise((r) => setTimeout(r, 330));
+      if (row) {
+        row.classList.add('leaving');
+        await new Promise((r) => setTimeout(r, 330));
+      }
       toast('Fichier d’origine restauré.');
     });
     await refreshStatus(); renderView();
@@ -639,6 +661,10 @@ const actions = {
     const ok = await modal({ title: 'Tout restaurer ?', text: `Les ${plural(n, 'fichier', 'fichiers')} d'origine seront remis en place depuis les sauvegardes. Ton jeu reviendra exactement à son état initial.`, confirm: 'Tout restaurer', danger: true });
     if (!ok) return;
     await withLoading(btn, async () => { const c = await api.restoreAll(); toast(`${plural(c, 'fichier restauré', 'fichiers restaurés')}.`); });
+    await refreshStatus(); renderView();
+  },
+  async 'ball-skin'(btn) {
+    await withLoading(btn, async () => { const r = await api.applyBallSkin(); if (r) toast(`Texture « ${r.skin} » appliquée au ballon.`); });
     await refreshStatus(); renderView();
   },
   async 'release-page'() { await api.openReleasePage(); },

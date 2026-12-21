@@ -317,3 +317,15 @@ button, select, input { font: inherit; color: inherit; }
 .slot .search.moved { animation: searchIn .22s var(--ease); }
 .slot.target .search:focus-within { border-color: rgba(34, 211, 238, .6); box-shadow: 0 0 0 3px rgba(34, 211, 238, .14); }
 @keyframes searchIn { from { opacity: 0; transform: translateX(-10px); } }
+
+/* Ball skin */
+.ball-card { display: flex; gap: 22px; align-items: flex-start; max-width: 720px; padding: 22px; border-radius: 16px; background: var(--surface); border: 1px solid var(--line); }
+.ball-icon { flex: none; width: 92px; height: 92px; display: grid; place-items: center; border-radius: 50%; background: radial-gradient(circle at 35% 30%, var(--surface-2), transparent 70%), var(--surface-2); color: var(--violet); }
+.ball-icon svg { width: 54px; height: 54px; }
+.ball-body .n { font-weight: 650; font-size: 16px; }
+.ball-body .s { margin-top: 6px; color: var(--muted); line-height: 1.5; }
+.ball-body code { font-size: 12px; padding: 1px 5px; border-radius: 5px; background: var(--surface-2); }
+.ball-actions { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 16px; }
+.ball-actions .btn svg { width: 16px; height: 16px; }
+.row-card .thumb-mini svg { width: 22px; height: 22px; }
+@media (max-width: 560px) { .ball-card { flex-direction: column; } }

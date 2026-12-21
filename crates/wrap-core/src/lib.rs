@@ -11,6 +11,7 @@ pub mod official_table;
 pub mod paint;
 pub mod presets;
 pub mod testkit;
+pub mod texture;
 pub mod thumbs;
 pub mod upk;
 

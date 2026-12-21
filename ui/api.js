@@ -16,6 +16,7 @@ const real = {
   detectGame: () => call('detect_game'),
   chooseGameDir: () => call('choose_game_dir'),
   applySwap: (ownedId, targetId, paint) => call('apply_swap', { ownedId, targetId, paint }),
+  applyBallSkin: () => call('apply_ball_skin'),
   listPaints: () => call('list_paints'),
   revertSwap: (swapId) => call('revert_swap', { swapId }),
   restoreAll: () => call('restore_all'),
@@ -116,6 +117,15 @@ const mockApi = {
     mock.status.swaps = mock.status.swaps.filter((s) => s.owned.ID !== ownedId);
     const rec = swapRecord(o, t);
     rec.paint = paint;
+    mock.status.swaps.unshift(rec);
+    return rec;
+  },
+  async applyBallSkin() {
+    ensureGame();
+    await wait(600);
+    const ball = { ID: -1, Product: 'Ballon', Slot: 'Ball', Category: 'ball', Quality: null, AssetPackage: 'GameInfo_Soccar' };
+    mock.status.swaps = mock.status.swaps.filter((s) => s.owned.ID !== -1);
+    const rec = { ...swapRecord(ball, ball), file: 'GameInfo_Soccar_SF.upk', skin: 'udg' };
     mock.status.swaps.unshift(rec);
     return rec;
   },

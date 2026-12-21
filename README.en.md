@@ -17,6 +17,7 @@ Wrap is open source, updates itself from this repository (its **only network con
 
 - **Cosmetic swaps**: wheels, boosts, goal explosions, trails, antennas, toppers, decals, banners and avatar borders. Cars can be painted, but not replaced by another car.
 - **Painted versions**: each item's official painted version is in the list as an item of its own (the Classic trail in Black, a wheel in Titanium White…). Wrap applies the rules and colours the game sets for that item. Any custom colour works too, and items without a painted version, such as Gold Rush ("Alpha Boost"), are recoloured directly. The inventory paint of your own item no longer bleeds onto the item shown in its place.
+- **Ball texture**: put your own picture on the standard ball, as a PNG or from the `item.json` of a texture pack made for BakkesMod. The picture is stored whole in the ball's package; the game's shared texture cache is never changed.
 - **Typo-tolerant search** across 8,259 items, with category and rarity filters. Decals can be limited to their car.
 - **Item pictures** read from your own game install, never downloaded.
 - **Automatic updates**: on start, Wrap installs the latest version published here, after checking its signature.
@@ -66,7 +67,7 @@ An update often replaces changed files with new versions. Wrap detects this on s
 - **Open source.** All the code is here, under GPL-3.0. No binary, obfuscated or minified file is committed: CI checks it on every push (`tools/check-repo.sh`).
 - **One network connection only: updates.** On start, Wrap reads a small file from this repository's releases. If a newer version exists, it downloads the installer from GitHub, checks its signature against the public key built into the app, then installs it. An unsigned version is refused. Nothing about you or the game is sent, and there are no analytics or online pictures. CI fails if any other connection shows up in the code (`tools/check-network.sh`).
 - **Writes only inside the game folder.** One module alone may write to the game. It accepts only a bare `.upk` file name inside `CookedPCConsole` and refuses absolute paths, `..` and symbolic links. Tests check this on Windows and Linux.
-- **Nothing else is touched.** Wrap does not ask for administrator rights. It installs no service, scheduled task or certificate. It does not change the `hosts` file or the system proxy. It reads no login token and no cookie. Outside the game and its own folder, it only reads the Epic and Steam install lists (to find the game) and the presets you choose to import.
+- **Nothing else is touched.** Wrap does not ask for administrator rights. It installs no service, scheduled task or certificate. It does not change the `hosts` file or the system proxy. It reads no login token and no cookie. Outside the game and its own folder, it only reads the Epic and Steam install lists (to find the game) and the presets and textures you choose to import.
 - **Verified backups.** Each original is copied with its SHA-256 before the first change. A tampered backup is refused at restore time.
 - **Public, traceable builds.** The `.exe` files are built by GitHub Actions from this repository, after the tests, on each version tag. Each release lists the SHA-256 of every file, with a signed provenance attestation that ties the file to the commit and run that built it.
 - **Reproducible builds.** The Rust compiler version is pinned (`rust-toolchain.toml`) and dependencies are locked (`Cargo.lock`, `package-lock.json`). You can rebuild the same version yourself (see below). On Windows, two builds are not always byte-identical: the provenance attestation is what proves a release comes from this code.
@@ -109,6 +110,7 @@ The interface can also be worked on in a browser, without the game or Windows: s
 
 - Swaps are visible only to you.
 - A decal can only replace a decal for the same car.
+- The ball texture applies to the ball of the standard modes. It must follow the layout of the original texture (2048×2048), or it shows distorted.
 - Paint follows the game's own data, but some items have settings Wrap does not reproduce exactly yet. If a painted version does not look like the game's, open an issue with the item's name.
 - The portable version tells you about an update but cannot replace itself. Versions 0.1.x have no automatic updates: install 0.2.0 by hand once.
 - Picture reading was tested on files rebuilt to the game's format. When a picture can't be read, the category icon is shown instead.

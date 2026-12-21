@@ -218,3 +218,72 @@ fn banner_and_avatar_border_swap() {
         });
     }
 }
+
+#[test]
+fn ball_texture_is_stored_whole_in_the_package() {
+    use wrap_core::thumbs::{texture_image, Image};
+    let Some(dir) = std::env::var_os("WRAP_SAMPLE_DIR").map(std::path::PathBuf::from) else { return };
+    let file = "GameInfo_Soccar_SF.upk";
+    let Ok(original) = fs::read(dir.join(file)) else { return };
+    let keys = KeyRing::load(wrap_core::BUNDLED_KEYS, wrap_core::BUNDLED_KEYS_MAP);
+    // Left half red, right half blue, at a size other than the texture's.
+    let (w, h) = (300u32, 200u32);
+    let rgba = (0..w * h).flat_map(|i| if i % w < w / 2 { [230, 20, 20, 255] } else { [20, 20, 230, 255] }).collect();
+    let img = Image { width: w, height: h, rgba };
+    let out = wrap_core::texture::replace_texture(&original, file, "Ball_Default00_D", &img, &keys).unwrap();
+    let pkg = Package::open(&out, file, &keys).unwrap();
+    let e = pkg.exports.iter().find(|e| pkg.name(e.name) == "Ball_Default00_D").unwrap();
+    let full = texture_image(&pkg, e, 4096).unwrap();
+    assert_eq!((full.width, full.height), (2048, 2048), "the biggest mip is now in the package");
+    let at = |x: u32, y: u32| &full.rgba[((y * 2048 + x) * 4) as usize..][..3];
+    assert!(at(100, 1000)[0] > 200 && at(100, 1000)[2] < 60, "{:?}", at(100, 1000));
+    assert!(at(1900, 1000)[2] > 200 && at(1900, 1000)[0] < 60, "{:?}", at(1900, 1000));
+    let ps = props::read(&pkg, &e.data).unwrap();
+    let cache = ps.iter().find(|p| p.path == "TextureFileCacheName").unwrap();
+    assert_eq!(pkg.name(i32::from_le_bytes(e.data[cache.at..cache.at + 4].try_into().unwrap())), "None");
+    // Everything else in the package is untouched.
+    let before = Package::open(&original, file, &keys).unwrap();
+    assert_eq!(before.exports.len(), pkg.exports.len());
+    for (a, b) in before.exports.iter().zip(&pkg.exports) {
+        if before.name(a.name) != "Ball_Default00_D" {
+            assert_eq!(a.data, b.data, "{}", before.name(a.name));
+        }
+    }
+}
+
+#[test]
+fn ball_skin_applies_and_restores() {
+    use wrap_core::thumbs::{encode_png, Image};
+    let Some(dir) = std::env::var_os("WRAP_SAMPLE_DIR").map(std::path::PathBuf::from) else { return };
+    let file = "GameInfo_Soccar_SF.upk";
+    if !dir.join(file).is_file() {
+        return;
+    }
+    let tmp = tempfile::tempdir().unwrap();
+    let cooked = tmp.path().join("rocketleague/TAGame/CookedPCConsole");
+    fs::create_dir_all(&cooked).unwrap();
+    for f in ["TAGame.upk", "Engine.upk"] {
+        fs::write(cooked.join(f), b"x").unwrap();
+    }
+    fs::copy(dir.join(file), cooked.join(file)).unwrap();
+    let before = snapshot(&cooked);
+    let keys = KeyRing::load(wrap_core::BUNDLED_KEYS, wrap_core::BUNDLED_KEYS_MAP);
+    let items = wrap_core::load_items(wrap_core::BUNDLED_ITEMS).unwrap();
+    let mut m = Manager::open(tmp.path().join("data"), items, keys).unwrap();
+    m.set_game_path(&cooked).unwrap();
+    let png = encode_png(&Image { width: 64, height: 64, rgba: [250, 120, 200, 255].repeat(64 * 64) }).unwrap();
+
+    assert!(m.apply_ball_skin(&png, "Rose", true).is_err(), "nothing written while the game runs");
+    assert_eq!(snapshot(&cooked), before);
+    let rec = m.apply_ball_skin(&png, "Rose", false).unwrap();
+    assert_eq!(rec.file, file);
+    let st = m.status(false);
+    assert_eq!((st.swaps[0].skin.as_deref(), st.swaps[0].state), (Some("Rose"), SwapState::Active));
+    assert!(m.apply_ball_skin(b"not a png", "x", false).is_err());
+    // Applying another skin replaces the first, built from the original.
+    m.apply_ball_skin(&png, "Rose 2", false).unwrap();
+    assert_eq!(m.status(false).swaps.len(), 1);
+    m.save_preset("p").unwrap();
+    m.restore_all(false).unwrap();
+    assert_eq!(snapshot(&cooked), before, "byte-for-byte original after restore");
+}

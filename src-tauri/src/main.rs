@@ -76,6 +76,18 @@ fn apply_swap(app: State<App>, owned_id: i64, target_id: Option<i64>, paint: Opt
     app.core().apply(owned_id, target_id, paint, false).map_err(err)
 }
 
+/// Puts a picture chosen by the user on the standard ball: a PNG, or the
+/// item.json of a custom texture pack. Returns None when the user cancels.
+#[tauri::command]
+async fn apply_ball_skin(handle: tauri::AppHandle, app: State<'_, App>) -> Res<Option<SwapRecord>> {
+    let Some(src) = handle.dialog().file().set_title("Texture du ballon").add_filter("Texture (PNG) ou item.json", &["png", "json"]).blocking_pick_file() else {
+        return Ok(None);
+    };
+    let path = src.into_path().map_err(err)?;
+    let (png, name) = wrap_core::texture::load_skin(&path).map_err(err)?;
+    app.core().apply_ball_skin(&png, &name, false).map(Some).map_err(err)
+}
+
 #[tauri::command]
 fn list_paints() -> Vec<Paint> {
     wrap_core::paint::PAINTS.iter().map(|(n, rgb)| Paint { name: n.to_string(), rgb: *rgb }).collect()
@@ -203,6 +215,7 @@ fn main() {
             detect_game,
             choose_game_dir,
             apply_swap,
+            apply_ball_skin,
             revert_swap,
             restore_all,
             dismiss_changes,

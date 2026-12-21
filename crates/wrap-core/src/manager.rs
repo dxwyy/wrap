@@ -13,6 +13,30 @@ use crate::paint::Paint;
 use crate::{now_ms, sha256_hex, write_atomic, Error, Item, Result};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
+
+/// Id of the standard ball in swap records (not an inventory item).
+pub const BALL_ID: i64 = -1;
+const BALL_PACKAGE: &str = "GameInfo_Soccar";
+const BALL_TEXTURE: &str = "Ball_Default00_D";
+
+fn ball_item() -> &'static Item {
+    static BALL: std::sync::OnceLock<Item> = std::sync::OnceLock::new();
+    BALL.get_or_init(|| Item {
+        id: BALL_ID,
+        product: "Ballon".into(),
+        slot: "Ball".into(),
+        category: "ball".into(),
+        quality: None,
+        paintable: Some(false),
+        asset_package: BALL_PACKAGE.into(),
+        asset_path: String::new(),
+        object_name: Some(BALL_TEXTURE.into()),
+        object_class: Some("Texture2D".into()),
+        is_multi_asset_package: None,
+        compatible_body_id: None,
+        compatible_body_name: None,
+    })
+}
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -32,6 +56,9 @@ pub struct SwapRecord {
     pub target_id: i64,
     #[serde(default)]
     pub paint: Option<Paint>,
+    /// Name of the user's picture, for a ball skin.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub skin: Option<String>,
     /// Package file changed in CookedPCConsole.
     pub file: String,
     pub applied_at: u64,
@@ -68,6 +95,7 @@ pub struct SwapView {
     pub applied_at: u64,
     pub sha256: String,
     pub paint: Option<Paint>,
+    pub skin: Option<String>,
     pub state: SwapState,
 }
 
@@ -131,6 +159,9 @@ impl Manager {
     }
 
     pub fn item(&self, id: i64) -> Result<&Item> {
+        if id == BALL_ID {
+            return Ok(ball_item());
+        }
         self.by_id.get(&id).map(|&i| &self.items[i]).ok_or_else(|| Error::msg(format!("item {id} introuvable")))
     }
 
@@ -214,6 +245,7 @@ impl Manager {
                     applied_at: r.applied_at,
                     sha256: r.sha256_written.clone(),
                     paint: r.paint.clone(),
+                    skin: r.skin.clone(),
                     state: self.file_state(r),
                 })
             })
@@ -309,7 +341,7 @@ impl Manager {
                 return Err(e);
             }
         };
-        self.write_swap(&game, owned_id, target.as_ref().map_or(owned_id, |t| t.id), paint, owned_file, &out)
+        self.write_swap(&game, owned_id, target.as_ref().map_or(owned_id, |t| t.id), paint, None, owned_file, &out)
     }
 
     fn build_output(&self, game: &GameDir, owned: &Item, target: Option<&Item>, donor_file: Option<&str>, owned_file: &str, paint: Option<&Paint>) -> Result<Vec<u8>> {
@@ -349,12 +381,13 @@ impl Manager {
 
     /// Records the change first, then writes. A crash in between leaves a
     /// record whose file is still original, which status reports as reverted.
-    fn write_swap(&mut self, game: &GameDir, owned_id: i64, target_id: i64, paint: Option<Paint>, file: String, data: &[u8]) -> Result<SwapRecord> {
+    fn write_swap(&mut self, game: &GameDir, owned_id: i64, target_id: i64, paint: Option<Paint>, skin: Option<String>, file: String, data: &[u8]) -> Result<SwapRecord> {
         let rec = SwapRecord {
             id: format!("{owned_id}-{}", now_ms()),
             owned_id,
             target_id,
             paint,
+            skin,
             file: file.clone(),
             applied_at: now_ms(),
             sha256_written: sha256_hex(data),
@@ -367,6 +400,36 @@ impl Manager {
             return Err(Error::msg(format!("{file}: le fichier écrit ne correspond pas à ce qui était prévu")));
         }
         Ok(rec)
+    }
+
+    /// Puts the user's picture (`png`, laid out like the standard ball's
+    /// colour texture) on the standard ball. Shown only on this PC.
+    pub fn apply_ball_skin(&mut self, png: &[u8], name: &str, game_running: bool) -> Result<SwapRecord> {
+        if game_running {
+            return Err(Error::GameRunning);
+        }
+        let img = crate::texture::read_png(png)?;
+        let game = self.game()?.clone();
+        let file = game.find_package(BALL_PACKAGE).ok_or_else(|| Error::msg(format!("Fichier du ballon introuvable dans le jeu ({BALL_PACKAGE}).")))?;
+        if let Some(other) = self.state.swaps.iter().find(|r| r.file == file) {
+            if self.file_state(other) == SwapState::Overwritten {
+                return Err(Error::msg("Le jeu a remplacé ce fichier (mise à jour ?). Nettoie les swaps signalés avant de recommencer."));
+            }
+        }
+        let fresh_backup = self.backups.entry(&file).is_none();
+        self.backups.ensure(&game, &file)?;
+        let built = self.backups.original(&file).and_then(|orig| crate::texture::replace_texture(&orig, &file, BALL_TEXTURE, &img, &self.keys));
+        let out = match built {
+            Ok(out) => out,
+            Err(e) => {
+                if fresh_backup {
+                    let _ = self.backups.forget(&file);
+                }
+                return Err(e);
+            }
+        };
+        let name: String = name.chars().filter(|c| !c.is_control()).take(80).collect();
+        self.write_swap(&game, BALL_ID, BALL_ID, None, Some(name), file, &out)
     }
 
     /// Undoes one swap. A file the game already replaced is left alone: the
@@ -437,7 +500,7 @@ impl Manager {
     // ------------------------------------------------------------- presets --
 
     pub fn save_preset(&mut self, name: &str) -> Result<Preset> {
-        let swaps = self.state.swaps.iter().map(|r| PresetSwap { owned_id: r.owned_id, target_id: r.target_id, paint: r.paint.clone() }).collect();
+        let swaps = self.state.swaps.iter().filter(|r| r.skin.is_none()).map(|r| PresetSwap { owned_id: r.owned_id, target_id: r.target_id, paint: r.paint.clone() }).collect();
         self.presets.add(name, swaps)
     }
 

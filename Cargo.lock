@@ -4841,7 +4841,7 @@ checksum = "1ebf944e87a7c253233ad6766e082e3cd714b5d03812acc24c318f549614536e"
 
 [[package]]
 name = "wrap"
-version = "0.6.0"
+version = "0.6.1"
 dependencies = [
  "serde",
  "serde_json",
@@ -4858,7 +4858,7 @@ dependencies = [
 
 [[package]]
 name = "wrap-core"
-version = "0.6.0"
+version = "0.6.1"
 dependencies = [
  "aes",
  "base64 0.22.1",

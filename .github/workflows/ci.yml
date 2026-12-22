@@ -18,6 +18,8 @@ jobs:
         run: ./tools/check-repo.sh
       - name: No network access except signed updates
         run: ./tools/check-network.sh
+      - name: Every text in every language
+        run: node tools/check-lang.mjs
 
   tests:
     name: Tests (${{ matrix.os }})

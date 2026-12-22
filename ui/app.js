@@ -1,5 +1,6 @@
 import { api, isMock } from './api.js';
 import { icons } from './icons.js';
+import { lang, LANGS, t, tError } from './lang.js';
 import { viewer } from './model.js';
 import { calm, countTo, glide, movePill, reveal, wave } from './motion.js';
 
@@ -7,33 +8,33 @@ const { prefs } = window; // prefs.js, loaded in <head>
 
 // ------------------------------------------------------------- constants --
 const CATEGORIES = [
-  { id: 'all', label: 'Tout' },
-  { id: 'body', label: 'Voitures' },
-  { id: 'wheels', label: 'Roues' },
-  { id: 'boost', label: 'Boosts' },
-  { id: 'goal_explosion', label: 'Goal explosions' },
-  { id: 'trail', label: 'Trails' },
-  { id: 'antenna', label: 'Antennes' },
-  { id: 'topper', label: 'Toppers' },
-  { id: 'decal', label: 'Décals' },
-  { id: 'banner', label: 'Bannières' },
-  { id: 'avatar_border', label: 'Bordures' },
+  { id: 'all', label: t('Tout') },
+  { id: 'body', label: t('Voitures') },
+  { id: 'wheels', label: t('Roues') },
+  { id: 'boost', label: t('Boosts') },
+  { id: 'goal_explosion', label: t('Goal explosions') },
+  { id: 'trail', label: t('Trails') },
+  { id: 'antenna', label: t('Antennes') },
+  { id: 'topper', label: t('Toppers') },
+  { id: 'decal', label: t('Décals') },
+  { id: 'banner', label: t('Bannières') },
+  { id: 'avatar_border', label: t('Bordures') },
 ];
 const CAT = Object.fromEntries(CATEGORIES.map((c) => [c.id, c]));
-CAT.ball = { id: 'ball', label: 'Ballon' };
-CAT.title = { id: 'title', label: 'Titre' };
-CAT.gauge = { id: 'gauge', label: 'Jauge' };
+CAT.ball = { id: 'ball', label: t('Ballon') };
+CAT.title = { id: 'title', label: t('Titre') };
+CAT.gauge = { id: 'gauge', label: t('Jauge') };
 
 // Light tints so the rarity label stays readable on the dark tiles.
 const RARITY = {
-  Common: { label: 'Commun', color: '#c6cad8' },
-  Uncommon: { label: 'Peu commun', color: '#8ee6a8' },
-  Rare: { label: 'Rare', color: '#8db4ff' },
-  VeryRare: { label: 'Très rare', color: '#b9a2ff' },
+  Common: { label: t('Commun'), color: '#c6cad8' },
+  Uncommon: { label: t('Peu commun'), color: '#8ee6a8' },
+  Rare: { label: t('Rare'), color: '#8db4ff' },
+  VeryRare: { label: t('Très rare'), color: '#b9a2ff' },
   Import: { label: 'Import', color: '#ff8f8f' },
-  Exotic: { label: 'Exotique', color: '#f8d65a' },
+  Exotic: { label: t('Exotique'), color: '#f8d65a' },
   BlackMarket: { label: 'Black Market', color: '#f58ac9' },
-  Limited: { label: 'Limité', color: '#ffa766' },
+  Limited: { label: t('Limité'), color: '#ffa766' },
   Legacy: { label: 'Legacy', color: '#4fe0c8' },
   Premium: { label: 'Premium', color: '#5ee0a0' },
 };
@@ -69,9 +70,11 @@ const state = {
 // --------------------------------------------------------------- helpers --
 const $ = (s, r = document) => r.querySelector(s);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+// The ball, the gauge and the title are not items of the game: Wrap names them.
+const itemName = (it) => (it.ID < 0 ? t(it.Product) : it.Product);
 const ico = (name) => `<span class="nav-icon" data-icon="${name}">${icons[name] || ''}</span>`;
 const norm = (s) => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
-const plural = (n, one, many) => `${n.toLocaleString('fr-FR')} ${n > 1 ? many : one}`;
+const plural = (n, one, many) => `${n.toLocaleString(lang)} ${t(n === 1 || (n === 0 && lang === 'fr') ? one : many)}`;
 
 function hydrateIcons(root = document) {
   root.querySelectorAll('[data-icon]').forEach((el) => {
@@ -130,10 +133,10 @@ function thumbMini(item) {
 
 function relTime(ts) {
   const s = Math.round((Date.now() - ts) / 1000);
-  if (s < 60) return "à l'instant";
-  const m = Math.round(s / 60); if (m < 60) return `il y a ${m} min`;
-  const h = Math.round(m / 60); if (h < 24) return `il y a ${h} h`;
-  return `il y a ${Math.round(h / 24)} j`;
+  if (s < 60) return t('à l’instant');
+  const m = Math.round(s / 60); if (m < 60) return t`il y a ${m} min`;
+  const h = Math.round(m / 60); if (h < 24) return t`il y a ${h} h`;
+  return t`il y a ${Math.round(h / 24)} j`;
 }
 
 // ------------------------------------------------------------ fuzzy find --
@@ -173,7 +176,9 @@ const PAINT_ALIASES = {
   Pink: ['pink', 'rose'], Orange: ['orange'], Grey: ['grey', 'gris', 'grise'], 'Titanium White': ['titanium', 'titane', 'blanc', 'blanche', 'white', 'tw'],
   Saffron: ['saffron', 'safran', 'jaune'],
 };
-const paintName = (p) => PAINT_FR[p.name] || p.name;
+const paintName = (p) => (lang === 'fr' && PAINT_FR[p.name]) || t(p.name);
+// The colour words of the language in use find painted versions too.
+for (const name in PAINT_ALIASES) PAINT_ALIASES[name].push(...norm(paintName({ name })).split(' ').filter((w) => w.length > 2));
 
 function versionsOf(list, wanted) {
   const out = [];
@@ -223,7 +228,7 @@ function computeResults() {
 // ---------------------------------------------------------------- toasts --
 const lastErrors = []; // for the bug report
 function toast(msg, kind = 'ok') {
-  if (kind === 'err') { lastErrors.unshift(`${new Date().toLocaleTimeString('fr-FR')} ${msg}`); lastErrors.length = Math.min(lastErrors.length, 5); }
+  if (kind === 'err') { lastErrors.unshift(`${new Date().toLocaleTimeString('fr-FR')} ${msg}`); lastErrors.length = Math.min(lastErrors.length, 5); msg = tError(msg); }
   const el = document.createElement('div');
   el.className = `toast ${kind}`;
   el.innerHTML = `${ico(kind === 'ok' ? 'check' : 'alert')}<div>${esc(msg)}</div>`;
@@ -232,7 +237,7 @@ function toast(msg, kind = 'ok') {
   setTimeout(() => { el.classList.add('out'); setTimeout(() => el.remove(), 300); }, kind === 'ok' ? 3200 : 5200);
 }
 
-function modal({ title, text, input, value = '', max = 60, confirm = 'Confirmer', danger = false }) {
+function modal({ title, text, input, value = '', max = 60, confirm = t('Confirmer'), danger = false }) {
   return new Promise((resolve) => {
     const root = $('#modal-root');
     root.querySelector('[data-a="cancel"]')?.click(); // one question at a time
@@ -241,7 +246,7 @@ function modal({ title, text, input, value = '', max = 60, confirm = 'Confirmer'
         <h3>${esc(title)}</h3>${text ? `<p>${esc(text)}</p>` : ''}
         ${input ? `<input id="modal-input" placeholder="${esc(input)}" value="${esc(value)}" maxlength="${max}">` : ''}
         <div class="actions">
-          <button class="btn ghost" data-a="cancel">Annuler</button>
+          <button class="btn ghost" data-a="cancel">${t`Annuler`}</button>
           <button class="btn ${danger ? 'danger' : 'primary'}" data-a="ok">${esc(confirm)}</button>
         </div>
       </div></div>`;
@@ -276,17 +281,18 @@ async function withLoading(btn, fn) {
 
 async function copy(text, done, title) {
   try { await navigator.clipboard.writeText(text); toast(done); }
-  catch { await modal({ title, text: 'Copie ce texte en entier.', input: 'Texte', value: text, max: 100000, confirm: 'Fermer' }); }
+  catch { await modal({ title, text: t`Copie ce texte en entier.`, input: t`Texte`, value: text, max: 100000, confirm: t`Fermer` }); }
 }
 
 // What helps to find a bug, and nothing about the person: no game path, no
 // Windows user name, no text they typed. Cut to fit in one Discord message.
+// Always in French, for the people who fix the bugs.
 async function bugReport() {
   const { version, game, gameRunning, changedFiles, swaps } = state.status;
   const os = await navigator.userAgentData?.getHighEntropyValues(['platformVersion']);
   const windows = os?.platform === 'Windows' ? `Windows ${parseInt(os.platformVersion) >= 13 ? 11 : 10}` : os?.platform || '?';
   const lines = [
-    `Wrap ${version} · ${windows}`,
+    `Wrap ${version} · ${windows} · ${lang}`,
     `Jeu : ${game.valid ? SOURCE[game.source] || '?' : 'introuvable'}${gameRunning ? ', lancé' : ''}`,
     ...(lastErrors.length ? ['Dernières erreurs :', ...lastErrors.map((e) => `- ${e.replace(/[a-z]:\\(?:[^\\\n]*\\)*/gi, '…\\')}`)] : ['Aucune erreur affichée.']),
     ...(changedFiles.length ? [`Changés par le jeu : ${changedFiles.join(', ')}`] : []),
@@ -300,7 +306,7 @@ async function bugReport() {
 function renderNav() {
   $('#nav-categories').innerHTML = CATEGORIES.map((c) => `
     <button class="nav-item ${state.view === 'catalog' && state.category === c.id ? 'active' : ''}" data-cat="${c.id}">
-      ${ico(c.id)}<span>${c.label}</span><span class="count">${(state.counts[c.id] || 0).toLocaleString('fr-FR')}</span>
+      ${ico(c.id)}<span>${c.label}</span><span class="count">${(state.counts[c.id] || 0).toLocaleString(lang)}</span>
     </button>`).join('');
   document.querySelectorAll('.nav-item[data-view]').forEach((b) => b.classList.toggle('active', state.view === b.dataset.view));
   $('#preset-count').textContent = state.presets.length || '';
@@ -315,14 +321,14 @@ const SOURCE = { epic: 'Epic Games', steam: 'Steam', manual: 'Dossier choisi' };
 function renderGameCard() {
   const { game, gameRunning } = state.status;
   const dot = !game.valid ? 'warn' : '';
-  const label = !game.valid ? 'Jeu introuvable' : gameRunning ? 'Jeu lancé' : 'Prêt à modifier';
+  const label = !game.valid ? t`Jeu introuvable` : gameRunning ? t`Jeu lancé` : t`Prêt à modifier`;
   setHtml($('#game-card'), `
     <div class="row"><span class="dot ${dot}"></span><span class="src">${label}</span></div>
-    ${game.valid ? `<div class="label">${SOURCE[game.source] || ''}</div>` : ''}
-    ${game.valid ? `<div class="path" title="${esc(game.path)}">${esc(game.path)}</div>` : '<div class="label">Indique le dossier CookedPCConsole du jeu.</div>'}
+    ${game.valid ? `<div class="label">${t(SOURCE[game.source] || '')}</div>` : ''}
+    ${game.valid ? `<div class="path" title="${esc(game.path)}">${esc(game.path)}</div>` : `<div class="label">${t`Indique le dossier CookedPCConsole du jeu.`}</div>`}
     <div class="actions">
-      <button class="btn xs" data-act="detect">Détecter</button>
-      <button class="btn xs" data-act="choose">${ico('folder')}Choisir…</button>
+      <button class="btn xs" data-act="detect">${t`Détecter`}</button>
+      <button class="btn xs" data-act="choose">${ico('folder')}${t`Choisir…`}</button>
     </div>`);
 }
 
@@ -337,32 +343,32 @@ function renderBanners() {
   const out = [];
   const up = state.update;
   const UPDATE_TEXT = {
-    downloading: [`Mise à jour ${up?.version} en cours de téléchargement`, 'Wrap va se fermer quelques secondes puis se rouvrir tout seul. Tes swaps restent en place.'],
-    installing: [`Installation de la version ${up?.version}`, 'Wrap se rouvre dans un instant.'],
-    available: [`La version ${up?.version} est disponible`, 'Tu utilises la version portable, qui ne peut pas se remplacer elle-même. Télécharge la nouvelle version.'],
-    failed: [`La mise à jour ${up?.version} n'a pas pu s'installer`, 'Wrap réessaiera au prochain lancement. Tu peux aussi la télécharger à la main.'],
+    downloading: [t`Mise à jour ${up?.version} en cours de téléchargement`, t`Wrap va se fermer quelques secondes puis se rouvrir tout seul. Tes swaps restent en place.`],
+    installing: [t`Installation de la version ${up?.version}`, t`Wrap se rouvre dans un instant.`],
+    available: [t`La version ${up?.version} est disponible`, t`Tu utilises la version portable, qui ne peut pas se remplacer elle-même. Télécharge la nouvelle version.`],
+    failed: [t`La mise à jour ${up?.version} n’a pas pu s’installer`, t`Wrap réessaiera au prochain lancement. Tu peux aussi la télécharger à la main.`],
   }[up?.state];
   if (UPDATE_TEXT) {
     out.push(`<div class="banner info">${ico('download')}<div class="txt"><strong>${esc(UPDATE_TEXT[0])}</strong><span class="sub">${esc(UPDATE_TEXT[1])}</span></div>
-      ${['available', 'failed'].includes(up.state) ? '<button class="btn sm primary" data-act="release-page">Télécharger</button>' : ''}</div>`);
+      ${['available', 'failed'].includes(up.state) ? `<button class="btn sm primary" data-act="release-page">${t`Télécharger`}</button>` : ''}</div>`);
   }
   if (gameRunning) {
-    out.push(`<div class="banner info">${ico('play')}<div class="txt"><strong>Le jeu est lancé</strong>
-      <span class="sub">Tu peux quand même modifier tes items. Un changement se voit quand le jeu recharge l'item : en relançant une partie ou en redémarrant le jeu.</span></div></div>`);
+    out.push(`<div class="banner info">${ico('play')}<div class="txt"><strong>${t`Le jeu est lancé`}</strong>
+      <span class="sub">${t`Tu peux quand même modifier tes items. Un changement se voit quand le jeu recharge l’item : en relançant une partie ou en redémarrant le jeu.`}</span></div></div>`);
   }
   if (!game.valid) {
-    out.push(`<div class="banner warn">${ico('folder')}<div class="txt"><strong>Dossier du jeu introuvable</strong>
-      <span class="sub">Lance la détection automatique (Epic et Steam) ou choisis le dossier à la main.</span></div>
-      <button class="btn sm" data-act="detect">Détecter</button><button class="btn sm primary" data-act="choose">Choisir…</button></div>`);
+    out.push(`<div class="banner warn">${ico('folder')}<div class="txt"><strong>${t`Dossier du jeu introuvable`}</strong>
+      <span class="sub">${t`Lance la détection automatique (Epic et Steam) ou choisis le dossier à la main.`}</span></div>
+      <button class="btn sm" data-act="detect">${t`Détecter`}</button><button class="btn sm primary" data-act="choose">${t`Choisir…`}</button></div>`);
   }
   if (changedFiles?.length) {
-    out.push(`<div class="banner warn">${ico('restore')}<div class="txt"><strong>Mise à jour du jeu détectée</strong>
-      <span class="sub">${changedFiles.length > 1 ? `${changedFiles.length} fichiers swappés ont été remplacés` : '1 fichier swappé a été remplacé'} par le jeu (mise à jour ou réparation). Wrap peut refaire tes swaps sur les nouveaux fichiers.</span></div>
-      <button class="btn sm ghost" data-act="dismiss">Oublier ces swaps</button><button class="btn sm primary" data-act="redo">Refaire mes swaps</button></div>`);
+    out.push(`<div class="banner warn">${ico('restore')}<div class="txt"><strong>${t`Mise à jour du jeu détectée`}</strong>
+      <span class="sub">${changedFiles.length > 1 ? t`${changedFiles.length} fichiers swappés ont été remplacés par le jeu (mise à jour ou réparation).` : t`1 fichier swappé a été remplacé par le jeu (mise à jour ou réparation).`} ${t`Wrap peut refaire tes swaps sur les nouveaux fichiers.`}</span></div>
+      <button class="btn sm ghost" data-act="dismiss">${t`Oublier ces swaps`}</button><button class="btn sm primary" data-act="redo">${t`Refaire mes swaps`}</button></div>`);
   } else if (state.status.swaps.some((s) => s.outdated)) {
-    out.push(`<div class="banner info">${ico('restore')}<div class="txt"><strong>Tes swaps viennent d’une ancienne version de Wrap</strong>
-      <span class="sub">Leurs fichiers peuvent avoir un petit défaut, corrigé depuis. Refais-les une fois, jeu fermé.</span></div>
-      <button class="btn sm primary" data-act="redo">Refaire mes swaps</button></div>`);
+    out.push(`<div class="banner info">${ico('restore')}<div class="txt"><strong>${t`Tes swaps viennent d’une ancienne version de Wrap`}</strong>
+      <span class="sub">${t`Leurs fichiers peuvent avoir un petit défaut, corrigé depuis. Refais-les une fois, jeu fermé.`}</span></div>
+      <button class="btn sm primary" data-act="redo">${t`Refaire mes swaps`}</button></div>`);
   }
   setHtml($('#banners'), out.join(''));
 }
@@ -372,8 +378,8 @@ function slotHtml(kind) {
   // Painting the owned item: the target slot shows it in its new colour.
   const it = state[kind] || (kind === 'target' && state.paint ? state.owned : null);
   const active = state.view === 'catalog' && state.active === kind;
-  const step = kind === 'owned' ? 'Je possède' : 'À voir à la place';
-  const hint = kind === 'owned' ? 'Choisis un item de ton inventaire' : state.owned ? `Choisis un item « ${CAT[state.owned.Category].label} »` : "Choisis d'abord ton item";
+  const step = kind === 'owned' ? t`Je possède` : t`À voir à la place`;
+  const hint = kind === 'owned' ? t`Choisis un item de ton inventaire` : state.owned ? t`Choisis un item « ${CAT[state.owned.Category].label} »` : t`Choisis d’abord ton item`;
   if (!it) {
     return `<div class="slot ${kind} ${active ? 'active' : ''}" role="button" tabindex="${active ? -1 : 0}" data-slot="${kind}">
       <span class="thumb-mini blank">${ico(kind === 'owned' ? 'plus' : 'swap')}</span>
@@ -383,8 +389,8 @@ function slotHtml(kind) {
   return `<div class="slot ${kind} filled ${active ? 'active' : ''}" role="button" tabindex="${active ? -1 : 0}" data-slot="${kind}">
     <span class="thumb-mini ${thumbs.get(it.ID) ? 'has-img' : ''}" data-rc="${r.color}" data-thumb="${it.ID}">${thumbInner(it)}</span>
     <div class="slot-body"><div class="step">${step}</div><div class="name">${esc(it.Product)}${kind === 'target' && state.paint ? ` <span class="paint-chip"><span class="rdot" data-bg="${hex(state.paint.rgb)}"></span>${esc(paintLabel(state.paint))}</span>` : ''}</div>
-    ${active ? '<div class="slot-search"></div>' : `<div class="hint">${it.Category === 'decal' && it.CompatibleBodyName ? 'Pour ' + esc(it.CompatibleBodyName) : CAT[it.Category].label}</div>`}</div>
-    <span class="clear" role="button" aria-label="Retirer" data-clear="${kind}">${icons.x}</span></div>`;
+    ${active ? '<div class="slot-search"></div>' : `<div class="hint">${it.Category === 'decal' && it.CompatibleBodyName ? t`Pour ${esc(it.CompatibleBodyName)}` : CAT[it.Category].label}</div>`}</div>
+    <span class="clear" role="button" aria-label="${t`Retirer`}" data-clear="${kind}">${icons.x}</span></div>`;
 }
 
 const rgbOf = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
@@ -410,20 +416,20 @@ function paintRowHtml() {
     return `<button class="swatch ${on ? 'on' : ''} ${isLight(p.rgb) ? 'light' : ''}" data-paint="${i}" data-rc="${hex(p.rgb)}" title="${esc(paintName(p))}" aria-label="${esc(paintName(p))}" aria-pressed="${!!on}">${on ? icons.check : ''}</button>`;
   };
   return `<div class="paint-row">
-    <span class="paint-label">Couleur de <strong>${esc((state.target || state.owned).Product)}</strong></span>
-    <div class="palette" role="group" aria-label="Peinture">
-      <button class="paint-origin ${!cur ? 'on' : ''}" data-paint="" aria-pressed="${!cur}">D'origine</button>
+    <span class="paint-label">${t`Couleur de <strong>${esc((state.target || state.owned).Product)}</strong>`}</span>
+    <div class="palette" role="group" aria-label="${t`Peinture`}">
+      <button class="paint-origin ${!cur ? 'on' : ''}" data-paint="" aria-pressed="${!cur}">${t`D’origine`}</button>
       <span class="palette-sep"></span>
       ${ordered.slice(0, NEUTRALS).map(chip).join('')}
       <span class="palette-sep"></span>
       ${ordered.slice(NEUTRALS).map(chip).join('')}
       <span class="palette-sep"></span>
-      <label class="paint-custom ${isCustom ? 'on' : ''}" title="Choisir n'importe quelle couleur" ${isCustom ? `data-rc="${hex(cur.rgb)}"` : ''}>
-        <span class="ring">${isCustom ? '' : icons.plus}</span>Perso
-        <input type="color" id="paint-custom" value="${isCustom ? hex(cur.rgb) : '#f26cb4'}" aria-label="Couleur personnalisée">
+      <label class="paint-custom ${isCustom ? 'on' : ''}" title="${t`Choisir n’importe quelle couleur`}" ${isCustom ? `data-rc="${hex(cur.rgb)}"` : ''}>
+        <span class="ring">${isCustom ? '' : icons.plus}</span>${t`Perso`}
+        <input type="color" id="paint-custom" value="${isCustom ? hex(cur.rgb) : '#f26cb4'}" aria-label="${t`Couleur personnalisée`}">
       </label>
     </div>
-    <span class="paint-current ${cur ? '' : 'none'}" ${cur ? `data-rc="${hex(cur.rgb)}"` : ''}><span class="dot"></span>${cur ? esc(paintLabel(cur)) : 'Couleur du jeu'}</span>
+    <span class="paint-current ${cur ? '' : 'none'}" ${cur ? `data-rc="${hex(cur.rgb)}"` : ''}><span class="dot"></span>${cur ? esc(paintLabel(cur)) : t`Couleur du jeu`}</span>
   </div>`;
 }
 
@@ -441,7 +447,7 @@ function placeSearch(el, focused) {
   // Slide in only when it changes slot, not on every keystroke.
   wrap.classList.toggle('moved', wrap.dataset.slot !== state.active);
   wrap.dataset.slot = state.active;
-  input.placeholder = state.active === 'target' ? 'Rechercher, ex. « draco noir »' : 'Rechercher ton item…';
+  input.placeholder = state.active === 'target' ? t`Rechercher, ex. « draco noir »` : t`Rechercher ton item…`;
   if (focused) {
     input.focus({ preventScroll: true });
     try { input.setSelectionRange(...caret); } catch { /* not a text caret */ }
@@ -457,7 +463,7 @@ function renderComposer() {
   el.hidden = state.view !== 'catalog';
   el.classList.toggle('ready', ready);
   el.innerHTML = `${slotHtml('owned')}<span class="link">${ico('arrow')}</span>${slotHtml('target')}
-    <button class="btn primary go" data-act="apply" ${ready && !blocked ? '' : 'disabled'}>${ico('swap')}Appliquer</button>
+    <button class="btn primary go" data-act="apply" ${ready && !blocked ? '' : 'disabled'}>${ico('swap')}${t`Appliquer`}</button>
     ${paintRowHtml()}`;
   applyVars(el);
   placeSearch(el, focused);
@@ -489,10 +495,10 @@ function renderCatalog() {
   const cat = CAT[state.category];
   const picking = state.active === 'target' && state.owned;
   setTitle(cat.label, picking && state.owned.Category === 'body'
-    ? `Choisis la peinture de ta ${state.owned.Product}. Elle colore les garnitures, comme la version peinte du jeu.`
+    ? t`Choisis la peinture de ta ${state.owned.Product}. Elle colore les garnitures, comme la version peinte du jeu.`
     : picking
-    ? `Choisis ce que tu veux voir à la place de « ${state.owned.Product} ».`
-    : 'Choisis un item que tu possèdes, puis celui que tu veux voir à sa place.');
+    ? t`Choisis ce que tu veux voir à la place de « ${state.owned.Product} ».`
+    : t`Choisis un item que tu possèdes, puis celui que tu veux voir à sa place.`);
 
   const rarities = [...new Set(state.items.filter((i) => state.category === 'all' || i.Category === state.category).map((i) => i.Quality))]
     .filter(Boolean).sort((a, b) => Object.keys(RARITY).indexOf(a) - Object.keys(RARITY).indexOf(b));
@@ -502,24 +508,24 @@ function renderCatalog() {
   const view = $('#view');
   view.innerHTML = `
     <div class="toolbar">
-      <select class="select" id="rarity-select" aria-label="Rareté">
-        <option value="">Toutes les raretés</option>
+      <select class="select" id="rarity-select" aria-label="${t`Rareté`}">
+        <option value="">${t`Toutes les raretés`}</option>
         ${rarities.map((q) => `<option value="${q}" ${state.rarity === q ? 'selected' : ''}>${rarity(q).label}</option>`).join('')}
       </select>
-      ${picking ? `<select class="select" id="colour-select" aria-label="Couleur">
-        <option value="">Toutes les couleurs</option>
-        <option value="none" ${state.colour === 'none' ? 'selected' : ''}>Sans peinture</option>
+      ${picking ? `<select class="select" id="colour-select" aria-label="${t`Couleur`}">
+        <option value="">${t`Toutes les couleurs`}</option>
+        <option value="none" ${state.colour === 'none' ? 'selected' : ''}>${t`Sans peinture`}</option>
         ${state.paints.map((p) => `<option value="${esc(p.name)}" ${state.colour === p.name ? 'selected' : ''}>${esc(paintName(p))}</option>`).join('')}
       </select>` : ''}
-      ${decalPick ? `<label class="toggle"><input type="checkbox" class="switch" id="same-car" ${state.sameCar ? 'checked' : ''}>Seulement pour ${esc(state.owned.CompatibleBodyName)}</label>` : ''}
-      <button class="btn sm fav-filter" data-act="fav-only" aria-pressed="${state.favOnly}">${ico('star')}Favoris</button>
+      ${decalPick ? `<label class="toggle"><input type="checkbox" class="switch" id="same-car" ${state.sameCar ? 'checked' : ''}>${t`Seulement pour ${esc(state.owned.CompatibleBodyName)}`}</label>` : ''}
+      <button class="btn sm fav-filter" data-act="fav-only" aria-pressed="${state.favOnly}">${ico('star')}${t`Favoris`}</button>
       <span class="spacer"></span>
       <span class="result-count" id="result-count"></span>
     </div>
     <div class="grid" id="grid"></div>`;
   countTo($('#result-count'), state.results.length, (n) => plural(n, 'item', 'items'));
   if (!state.results.length) {
-    $('#grid').outerHTML = `<div class="empty">${ico('search')}${state.favOnly && !state.query ? '<h3>Pas encore de favori ici</h3><div>Clique sur l’étoile d’un item pour le retrouver ici.</div>' : '<h3>Aucun item ne correspond</h3><div>Essaie un autre mot ou une autre catégorie.</div>'}</div>`;
+    $('#grid').outerHTML = `<div class="empty">${ico('search')}${state.favOnly && !state.query ? `<h3>${t`Pas encore de favori ici`}</h3><div>${t`Clique sur l’étoile d’un item pour le retrouver ici.`}</div>` : `<h3>${t`Aucun item ne correspond`}</h3><div>${t`Essaie un autre mot ou une autre catégorie.`}</div>`}</div>`;
     return;
   }
   layGrid();
@@ -536,12 +542,12 @@ function cardHtml({ it, paint }) {
   const sel = !paint && state.owned?.ID === it.ID ? 'sel-owned' : isTarget && (state.paint?.name || '') === (paint?.name || '') ? 'sel-target' : '';
   const dim = state.active === 'target' && state.owned && it.Category !== state.owned.Category ? 'dim' : '';
   const swapped = state.status.swaps.find((s) => s.owned.ID === it.ID);
-  const tag = sel === 'sel-owned' ? '<span class="tag owned">Possédé</span>'
-    : sel === 'sel-target' && !paint ? '<span class="tag target">À voir</span>'
-    : swapped && !paint ? `<span class="tag swapped" title="Remplacé par ${esc(swapped.target.Product)}">Swappé</span>` : '';
+  const tag = sel === 'sel-owned' ? `<span class="tag owned">${t`Possédé`}</span>`
+    : sel === 'sel-target' && !paint ? `<span class="tag target">${t`À voir`}</span>`
+    : swapped && !paint ? `<span class="tag swapped" title="${t`Remplacé par ${esc(swapped.target.Product)}`}">${t`Swappé`}</span>` : '';
   return `<button class="card ${sel} ${dim}" data-id="${it.ID}" data-paint-name="${esc(paint?.name || '')}" data-rc="${r.color}">
     ${tag}${paint ? `<span class="paint-badge ${isLight(paint.rgb) ? 'light' : ''}" title="${esc(paintName(paint))}" data-bg="${hex(paint.rgb)}">${esc(paintName(paint))}</span>` : ''}<div class="thumb ${thumbs.get(it.ID) ? 'has-img' : ''}" data-thumb="${it.ID}">${thumbInner(it)}</div>
-    <span class="fav ${prefs.get('favourites').includes(it.ID) ? 'on' : ''}" data-fav="${it.ID}" title="Favori (touche F)">${icons.star}</span>
+    <span class="fav ${prefs.get('favourites').includes(it.ID) ? 'on' : ''}" data-fav="${it.ID}" title="${t`Favori (touche F)`}">${icons.star}</span>
     <div class="name" title="${esc(it.Product)}">${esc(it.Product)}</div>
     <div class="meta"><span class="rdot" data-bg="${r.color}"></span>${r.label}${it.Category === 'decal' && it.CompatibleBodyName ? `<span class="car">${esc(it.CompatibleBodyName)}</span>` : state.category === 'all' ? `<span class="car">${CAT[it.Category].label}</span>` : ''}</div>
   </button>`;
@@ -610,32 +616,32 @@ new ResizeObserver(() => { const grid = $('#grid'); if (grid && grid.clientWidth
 
 function renderSwaps() {
   const { swaps, changedFiles } = state.status;
-  setTitle('Swaps actifs', swaps.length
-    ? `${plural(swaps.length, 'swap appliqué', 'swaps appliqués')}. Chaque fichier d'origine est sauvegardé avec son empreinte SHA-256.`
-    : 'Rien de modifié pour le moment. Le jeu est dans son état d’origine.');
+  setTitle(t`Swaps actifs`, swaps.length
+    ? t`${plural(swaps.length, 'swap appliqué', 'swaps appliqués')}. Chaque fichier d’origine est sauvegardé avec son empreinte SHA-256.`
+    : t`Rien de modifié pour le moment. Le jeu est dans son état d’origine.`);
   const blocked = false;
   const view = $('#view');
   if (!swaps.length) {
-    view.innerHTML = `<div class="empty">${ico('layers')}<h3>Aucun swap actif</h3><div>Va dans le catalogue pour créer ton premier swap.</div>
-      <button class="btn primary" data-cat="all">Ouvrir le catalogue</button></div>`;
+    view.innerHTML = `<div class="empty">${ico('layers')}<h3>${t`Aucun swap actif`}</h3><div>${t`Va dans le catalogue pour créer ton premier swap.`}</div>
+      <button class="btn primary" data-cat="all">${t`Ouvrir le catalogue`}</button></div>`;
     return;
   }
   view.innerHTML = `
     <div class="section-head">
-      <button class="btn sm" data-act="open-backups">${ico('folder')}Dossier des sauvegardes</button>
-      <button class="btn sm" data-act="redo" title="Réapplique tous tes swaps sur les fichiers actuels du jeu">${ico('swap')}Tout refaire</button>
+      <button class="btn sm" data-act="open-backups">${ico('folder')}${t`Dossier des sauvegardes`}</button>
+      <button class="btn sm" data-act="redo" title="${t`Réapplique tous tes swaps sur les fichiers actuels du jeu`}">${ico('swap')}${t`Tout refaire`}</button>
       <span class="spacer"></span>
-      <button class="btn sm danger" data-act="restore-all" ${blocked ? 'disabled' : ''}>${ico('restore')}Tout restaurer</button>
+      <button class="btn sm danger" data-act="restore-all" ${blocked ? 'disabled' : ''}>${ico('restore')}${t`Tout restaurer`}</button>
     </div>
     <div class="list">${swaps.map((s, i) => {
       const changed = changedFiles.includes(s.file) || (s.state && s.state !== 'active');
       return `<div class="row-card" data-swap="${s.id}">
-        <div class="pill-item">${thumbMini(s.owned)}<div><div class="n">${esc(s.owned.Product)}</div><div class="s">${CAT[s.owned.Category].label}</div></div></div>
+        <div class="pill-item">${thumbMini(s.owned)}<div><div class="n">${esc(itemName(s.owned))}</div><div class="s">${CAT[s.owned.Category].label}</div></div></div>
         <span class="arrow">${icons.arrow}</span>
-        ${s.skin != null ? `<div class="pill-item"><span class="thumb-mini">${s.owned.ID === -2 ? icons.title : s.owned.ID === -3 ? icons.gauge : s.owned.ID >= 0 ? icons.decal : icons.upload_img}</span><div><div class="n">${esc(s.skin || 'Couleur de la barre')}</div><div class="s">${esc(s.file)}</div></div></div>` : `<div class="pill-item">${thumbMini(s.target)}<div><div class="n">${esc(s.target.Product)}${s.paint ? ` <span class="paint-chip"><span class="rdot" data-bg="${hex(s.paint.rgb)}"></span>${esc(paintLabel(s.paint))}</span>` : ''}</div><div class="s">${esc(s.file)}</div></div></div>`}
+        ${s.skin != null ? `<div class="pill-item"><span class="thumb-mini">${s.owned.ID === -2 ? icons.title : s.owned.ID === -3 ? icons.gauge : s.owned.ID >= 0 ? icons.decal : icons.upload_img}</span><div><div class="n">${esc(s.skin || t`Couleur de la barre`)}</div><div class="s">${esc(s.file)}</div></div></div>` : `<div class="pill-item">${thumbMini(s.target)}<div><div class="n">${esc(s.target.Product)}${s.paint ? ` <span class="paint-chip"><span class="rdot" data-bg="${hex(s.paint.rgb)}"></span>${esc(paintLabel(s.paint))}</span>` : ''}</div><div class="s">${esc(s.file)}</div></div></div>`}
         <div class="end">
-          <span class="status ${changed ? 'changed' : ''}">${changed ? ico('alert') + 'Remplacé par une mise à jour' : relTime(s.appliedAt)}</span>
-          <button class="btn sm" data-act="revert" data-id="${s.id}" ${blocked ? 'disabled' : ''}>${ico('undo')}Annuler</button>
+          <span class="status ${changed ? 'changed' : ''}">${changed ? ico('alert') + t`Remplacé par une mise à jour` : relTime(s.appliedAt)}</span>
+          <button class="btn sm" data-act="revert" data-id="${s.id}" ${blocked ? 'disabled' : ''}>${ico('undo')}${t`Retirer`}</button>
         </div></div>`;
     }).join('')}</div>`;
   view.querySelectorAll('.row-card').forEach((r) => { r.style.viewTransitionName = `swap-${r.dataset.swap}`; });
@@ -651,74 +657,74 @@ function paintMinis(root) {
 function decalCard(off) {
   const pick = state.decalPick;
   const active = state.status.swaps.filter((s) => s.owned.ID >= 0 && s.skin != null);
-  const car = pick && (state.byId.get(pick.bodyId)?.Product || 'cette voiture');
+  const car = pick && (state.byId.get(pick.bodyId)?.Product || t`cette voiture`);
   const owned = pick ? state.items.filter((i) => i.Category === 'decal' && i.CompatibleBodyId === pick.bodyId) : [];
   return `<section class="ball-card decal-card">
       ${pick ? `<div class="car-stage" id="car-stage"></div>` : ''}
       <div class="ball-body">
-        <div class="n">Décal${pick ? ` : ${esc(pick.name)}` : ''}</div>
+        <div class="n">${pick ? t`Décal : ${esc(pick.name)}` : t`Décal`}</div>
         <div class="s">${pick
-    ? `Pour ${esc(car)}. Choisis un décal que tu possèdes : le tien s’affichera à sa place. L’aperçu est simplifié, le jeu ajoute ses reflets et tes couleurs.`
-    : 'Le fichier <code>.json</code> d’un décal perso (format AlphaConsole ou BakkesMod), avec ses images à côté. Tu le vois en 3D sur la voiture avant de l’appliquer.'}</div>
+    ? t`Pour ${esc(car)}. Choisis un décal que tu possèdes : le tien s’affichera à sa place. L’aperçu est simplifié, le jeu ajoute ses reflets et tes couleurs.`
+    : t`Le fichier <code>.json</code> d’un décal perso (format AlphaConsole ou BakkesMod), avec ses images à côté. Tu le vois en 3D sur la voiture avant de l’appliquer.`}</div>
         ${pick ? `<div class="fields">
-          ${pick.names.length > 1 ? `<label class="field" for="decal-which">Version<select class="select" id="decal-which">${pick.names.map((n, i) => `<option value="${i}" ${i === pick.which ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select></label>` : ''}
-          <label class="field" for="decal-owned">À la place de<input id="decal-owned" list="decal-list" autocomplete="off" spellcheck="false" placeholder="Ton décal sur ${esc(car)}"></label>
+          ${pick.names.length > 1 ? `<label class="field" for="decal-which">${t`Version`}<select class="select" id="decal-which">${pick.names.map((n, i) => `<option value="${i}" ${i === pick.which ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select></label>` : ''}
+          <label class="field" for="decal-owned">${t`À la place de`}<input id="decal-owned" list="decal-list" autocomplete="off" spellcheck="false" placeholder="${t`Ton décal sur ${esc(car)}`}"></label>
           <datalist id="decal-list">${owned.map((i) => `<option value="${esc(i.Product)}"></option>`).join('')}</datalist></div>` : ''}
         <div class="ball-actions">${pick
-    ? `<button class="btn primary" data-act="decal-apply" ${off}>${icons.check}Mettre sur la voiture</button><button class="btn" data-act="decal-pick">Autre fichier</button><button class="btn ghost" data-act="decal-drop">Laisser tomber</button>`
-    : `<button class="btn primary" data-act="decal-pick" ${off}>${icons.decal}Choisir un décal</button>`}</div>
-        ${active.map((s) => `<div class="decal-on"><span><strong>${esc(s.skin)}</strong> à la place de ${esc(s.owned.Product)}</span><button class="btn xs" data-act="revert" data-id="${s.id}">${ico('undo')}Annuler</button></div>`).join('')}
+    ? `<button class="btn primary" data-act="decal-apply" ${off}>${icons.check}${t`Mettre sur la voiture`}</button><button class="btn" data-act="decal-pick">${t`Autre fichier`}</button><button class="btn ghost" data-act="decal-drop">${t`Laisser tomber`}</button>`
+    : `<button class="btn primary" data-act="decal-pick" ${off}>${icons.decal}${t`Choisir un décal`}</button>`}</div>
+        ${active.map((s) => `<div class="decal-on"><span>${t`<strong>${esc(s.skin)}</strong> à la place de ${esc(s.owned.Product)}`}</span><button class="btn xs" data-act="revert" data-id="${s.id}">${ico('undo')}${t`Retirer`}</button></div>`).join('')}
       </div>
     </section>`;
 }
 
 // Your own ball, decals, boost gauge and title, on one page.
 function renderCustom() {
-  setTitle('Perso', 'Tes images et tes textes dans le jeu. Toi seul les vois.');
+  setTitle(t`Perso`, t`Tes images et tes textes dans le jeu. Toi seul les vois.`);
   const active = (id) => state.status.swaps.find((s) => s.owned.ID === id);
   const [ball, gauge, title] = [active(-1), active(-3), active(-2)];
   const pick = state.ballPick;
   const off = state.status.game.valid ? '' : 'disabled';
-  const undo = (s) => (s ? `<button class="btn" type="button" data-act="revert" data-id="${s.id}">${ico('undo')}Remettre l’original</button>` : '');
+  const undo = (s) => (s ? `<button class="btn" type="button" data-act="revert" data-id="${s.id}">${ico('undo')}${t`Remettre l’original`}</button>` : '');
   const [owned, custom] = (title?.skin || '').split(' → ');
   const field = (id, label, value, hint) => `<label class="field" for="${id}">${label}<input id="${id}" maxlength="40" autocomplete="off" spellcheck="false" value="${esc(value)}" placeholder="${hint}"></label>`;
   $('#view').innerHTML = `<div class="custom">
     <section class="ball-card">
       <div class="ball-icon" id="ball-stage">${icons.ball}</div>
       <div class="ball-body">
-        <div class="n">Ballon</div>
-        <div class="s">${pick ? `Aperçu de « ${esc(pick.name)} ». Fais tourner le ballon à la souris, puis applique.` : `${ball ? `Texture active : ${esc(ball.skin)}. ` : ''}Une image PNG faite pour le ballon standard (2048×2048), ou le fichier <code>item.json</code> d’un pack de textures pour BakkesMod. Modes classiques : 1v1, 2v2, 3v3.`}</div>
+        <div class="n">${t`Ballon`}</div>
+        <div class="s">${pick ? t`Aperçu de « ${esc(pick.name)} ». Fais tourner le ballon à la souris, puis applique.` : `${ball ? `${t`Texture active : ${esc(ball.skin)}.`} ` : ''}${t`Une image PNG faite pour le ballon standard (2048×2048), ou le fichier <code>item.json</code> d’un pack de textures pour BakkesMod. Modes classiques : 1v1, 2v2, 3v3.`}`}</div>
         <div class="ball-actions">${pick
-    ? `<button class="btn primary" data-act="ball-skin" ${off}>${icons.check}Mettre sur le ballon</button><button class="btn" data-act="ball-pick">Autre image</button><button class="btn ghost" data-act="ball-drop">Laisser tomber</button>`
-    : `<button class="btn primary" data-act="ball-pick" ${off}>${icons.upload_img}${ball ? 'Changer' : 'Choisir une texture'}</button>${undo(ball)}`}
+    ? `<button class="btn primary" data-act="ball-skin" ${off}>${icons.check}${t`Mettre sur le ballon`}</button><button class="btn" data-act="ball-pick">${t`Autre image`}</button><button class="btn ghost" data-act="ball-drop">${t`Laisser tomber`}</button>`
+    : `<button class="btn primary" data-act="ball-pick" ${off}>${icons.upload_img}${ball ? t`Changer` : t`Choisir une texture`}</button>${undo(ball)}`}
         </div>
       </div>
     </section>
     ${decalCard(off)}
     <section class="ball-card">
-      <div class="gauge" role="img" aria-label="Aperçu de la jauge">
+      <div class="gauge" role="img" aria-label="${t`Aperçu de la jauge`}">
         <img id="gauge-img" alt="" hidden>
         <svg viewBox="0 0 256 256" fill="none"><mask id="gauge-fill"><path d="M128 220a92 92 0 1 1 0-184" stroke="#fff" stroke-width="30" pathLength="1"/></mask>
           <path class="ticks" d="M128 220a92 92 0 1 1 0-184" mask="url(#gauge-fill)"/><text x="128" y="149">75</text></svg>
       </div>
       <div class="ball-body">
-        <div class="n">Jauge de boost</div>
-        <div class="s">${gauge?.skin ? `Logo actif : ${esc(gauge.skin)}. ` : ''}Ton logo derrière le chiffre du boost, et la barre dans ta couleur. Le chiffre et le bout de la barre, au-dessus de 80, gardent les couleurs du jeu.</div>
+        <div class="n">${t`Jauge de boost`}</div>
+        <div class="s">${gauge?.skin ? `${t`Logo actif : ${esc(gauge.skin)}.`} ` : ''}${t`Ton logo derrière le chiffre du boost, et la barre dans ta couleur. Le chiffre et le bout de la barre, au-dessus de 80, gardent les couleurs du jeu.`}</div>
         <div class="ball-actions">
-          <label class="btn primary file ${off}">${icons.upload_img}${gauge?.skin ? 'Changer de logo' : 'Choisir un logo'}<input type="file" id="gauge-file" accept="image/*" ${off}></label>
-          <label class="btn ${off}">Couleur de la barre<input type="color" id="bar-color" value="${gauge?.paint ? hex(gauge.paint.rgb) : '#ffae2b'}" ${off}></label>
-          ${gauge?.paint ? '<button class="btn ghost" data-act="bar-reset">Couleur du jeu</button>' : ''}${undo(gauge)}
+          <label class="btn primary file ${off}">${icons.upload_img}${gauge?.skin ? t`Changer de logo` : t`Choisir un logo`}<input type="file" id="gauge-file" accept="image/*" ${off}></label>
+          <label class="btn ${off}">${t`Couleur de la barre`}<input type="color" id="bar-color" value="${gauge?.paint ? hex(gauge.paint.rgb) : '#ffae2b'}" ${off}></label>
+          ${gauge?.paint ? `<button class="btn ghost" data-act="bar-reset">${t`Couleur du jeu`}</button>` : ''}${undo(gauge)}
         </div>
       </div>
     </section>
     <form class="ball-card title-card" id="title-form">
-      <div class="title-preview" id="title-preview" aria-label="Aperçu"></div>
-      <div class="fields">${field('title-owned', 'Titre équipé dans le jeu', owned, 'Ex. : ROOKIE')}${field('title-custom', 'Texte à afficher', custom, 'Ex. : LE PLUS FORT')}</div>
-      <div class="s">Écris ton titre exactement comme le jeu l’affiche, dans la même langue. Un autre joueur qui porte le même titre aura aussi ton texte sur ton écran.</div>
-      <div class="banner warn">${ico('alert')}<div class="txt"><strong>Titre : fonction expérimentale</strong><span class="sub">Un titre modifie l’interface du jeu, et plus seulement une image. C’est plus risqué, pour ton compte comme pour le démarrage du jeu.</span></div></div>
+      <div class="title-preview" id="title-preview" aria-label="${t`Aperçu`}"></div>
+      <div class="fields">${field('title-owned', t`Titre équipé dans le jeu`, owned, t`Ex. : ROOKIE`)}${field('title-custom', t`Texte à afficher`, custom, t`Ex. : LE PLUS FORT`)}</div>
+      <div class="s">${t`Écris ton titre exactement comme le jeu l’affiche, dans la même langue. Un autre joueur qui porte le même titre aura aussi ton texte sur ton écran.`}</div>
+      <div class="banner warn">${ico('alert')}<div class="txt"><strong>${t`Titre : fonction expérimentale`}</strong><span class="sub">${t`Un titre modifie l’interface du jeu, et plus seulement une image. C’est plus risqué, pour ton compte comme pour le démarrage du jeu.`}</span></div></div>
       <div class="ball-actions">
-        <button class="btn primary" type="submit" ${off}>${title ? 'Changer le titre' : 'Appliquer le titre'}</button>
-        <label class="btn">Couleur du néon<input type="color" id="title-color" value="${title?.paint ? hex(title.paint.rgb) : '#ff3fd0'}"></label>${undo(title)}
+        <button class="btn primary" type="submit" ${off}>${title ? t`Changer le titre` : t`Appliquer le titre`}</button>
+        <label class="btn">${t`Couleur du néon`}<input type="color" id="title-color" value="${title?.paint ? hex(title.paint.rgb) : '#ff3fd0'}"></label>${undo(title)}
       </div>
     </form></div>`;
   previewTitle();
@@ -731,8 +737,8 @@ function renderCustom() {
   }).catch(() => {}); // no game folder yet: the gauge is drawn without its background
 }
 
-const showBall = viewer({ label: 'Aperçu du ballon, à faire tourner à la souris', width: 132, height: 132, size: 0.94 });
-const showCar = viewer({ label: 'Aperçu de la voiture, à faire tourner à la souris', width: 640, height: 250, size: 1.75, yaw: -0.9, pitch: 0.24 });
+const showBall = viewer({ label: t`Aperçu du ballon, à faire tourner à la souris`, width: 132, height: 132, size: 0.94 });
+const showCar = viewer({ label: t`Aperçu de la voiture, à faire tourner à la souris`, width: 640, height: 250, size: 1.75, yaw: -0.9, pitch: 0.24 });
 
 async function previewCar() {
   const pick = state.decalPick;
@@ -742,7 +748,7 @@ async function previewCar() {
     // Only the last car is kept: each is thousands of points.
     if (state.car?.id !== pick.bodyId) state.car = { id: pick.bodyId, mesh: await api.carModel(pick.bodyId) };
     if (stage.isConnected) await showCar(stage, state.car.mesh, pick.picture, calm());
-  } catch (e) { stage.textContent = String(e?.message || e); }
+  } catch (e) { stage.textContent = tError(e?.message || e); }
 }
 
 async function previewBall() {
@@ -759,7 +765,7 @@ function previewBar() {
 
 // Any picture the page can read, as a PNG of at most 512 pixels.
 async function toPng(file) {
-  const img = await createImageBitmap(file).catch(() => { throw new Error('Image illisible. Essaie un fichier PNG, JPG ou WebP.'); });
+  const img = await createImageBitmap(file).catch(() => { throw new Error(t`Image illisible. Essaie un fichier PNG, JPG ou WebP.`); });
   const k = Math.min(1, 512 / Math.max(img.width, img.height));
   const canvas = document.createElement('canvas');
   canvas.width = Math.max(1, Math.round(img.width * k));
@@ -774,18 +780,18 @@ async function toPng(file) {
 function previewTitle() {
   const color = $('#title-color').value;
   const text = $('#title-preview');
-  text.textContent = $('#title-custom').value.trim().toUpperCase() || 'LE PLUS FORT';
+  text.textContent = $('#title-custom').value.trim().toUpperCase() || t`LE PLUS FORT`;
   text.style.color = hex(rgbOf(color).map((v) => v + Math.floor((255 - v) / 3)));
   text.style.setProperty('--rc', color);
 }
 
-const ACCENTS = [['blue', 'Bleu', '#0071e3'], ['purple', 'Violet', '#7a3ff2'], ['pink', 'Rose', '#cf2468'], ['red', 'Rouge', '#d70015'], ['orange', 'Orange', '#b84a00'], ['green', 'Vert', '#0b7d4f'], ['grey', 'Graphite', '#636366']];
+const ACCENTS = [['blue', t('Bleu'), '#0071e3'], ['purple', t('Violet'), '#7a3ff2'], ['pink', t('Rose'), '#cf2468'], ['red', t('Rouge'), '#d70015'], ['orange', t('Orange'), '#b84a00'], ['green', t('Vert'), '#0b7d4f'], ['grey', t('Graphite'), '#636366']];
 
 // Name, and the accent that goes with it.
-const THEMES = [['auto', 'Auto'], ['light', 'Clair'], ['dark', 'Sombre'], ['violet', 'Violet', 'purple'], ['ocean', 'Bleu', 'blue'], ['ruby', 'Rouge', 'red'], ['emerald', 'Vert', 'green']];
+const THEMES = [['auto', t('Auto')], ['light', t('Clair')], ['dark', t('Sombre')], ['violet', t('Violet'), 'purple'], ['ocean', t('Bleu'), 'blue'], ['ruby', t('Rouge'), 'red'], ['emerald', t('Vert'), 'green']];
 
 function renderSettings() {
-  setTitle('Paramètres', 'Tes réglages restent sur ce PC.');
+  setTitle(t`Paramètres`, t`Tes réglages restent sur ce PC.`);
   const { game, swaps, version } = state.status;
   const row = (name, sub, control) => `<div class="set-row"><div><div>${name}</div>${sub ? `<div class="s">${sub}</div>` : ''}</div>${control}</div>`;
   const choice = (key, label, options) => `<div class="segmented" role="group" aria-label="${label}">${options.map(([v, text]) => `<button data-pref="${key}" data-value="${v}" aria-pressed="${prefs.get(key) === v}">${text}</button>`).join('')}</div>`;
@@ -793,27 +799,28 @@ function renderSettings() {
   const group = (title, rows) => `<section><h2>${title}</h2><div class="set-group">${rows.join('')}</div></section>`;
   const view = $('#view');
   view.innerHTML = `<div class="settings">
-    ${group('Apparence', [
-      `<div class="set-row themes"><div>Thème</div><div class="theme-list" role="group" aria-label="Thème">${THEMES.map(([v, name]) => `<button class="theme" data-pref="theme" data-value="${v}" data-theme="${v === 'auto' ? 'dark' : v}" aria-pressed="${prefs.get('theme') === v}"><span class="sample"><i></i><i></i><i></i>${v === 'auto' ? '<span class="half" data-theme="light"></span>' : ''}</span><em>${name}</em></button>`).join('')}</div></div>`,
-      row('Couleur des boutons', '', `<div class="accents" role="group" aria-label="Couleur">${ACCENTS.map(([v, name, c]) => `<button data-pref="accent" data-value="${v}" data-rc="${c}" title="${name}" aria-label="${name}" aria-pressed="${prefs.get('accent') === v}"></button>`).join('')}</div>`),
-      row('Taille des items', '', choice('size', 'Taille des items', [['small', 'Petite'], ['medium', 'Moyenne'], ['large', 'Grande']])),
-      row('Réduire les animations', '', toggle('calm', 'Réduire les animations')),
+    ${group(t`Apparence`, [
+      `<div class="set-row themes"><div>${t`Thème`}</div><div class="theme-list" role="group" aria-label="${t`Thème`}">${THEMES.map(([v, name]) => `<button class="theme" data-pref="theme" data-value="${v}" data-theme="${v === 'auto' ? 'dark' : v}" aria-pressed="${prefs.get('theme') === v}"><span class="sample"><i></i><i></i><i></i>${v === 'auto' ? '<span class="half" data-theme="light"></span>' : ''}</span><em>${name}</em></button>`).join('')}</div></div>`,
+      row(t`Couleur des boutons`, '', `<div class="accents" role="group" aria-label="${t`Couleur`}">${ACCENTS.map(([v, name, c]) => `<button data-pref="accent" data-value="${v}" data-rc="${c}" title="${name}" aria-label="${name}" aria-pressed="${prefs.get('accent') === v}"></button>`).join('')}</div>`),
+      row(t`Taille des items`, '', choice('size', t`Taille des items`, [['small', t`Petite`], ['medium', t`Moyenne`], ['large', t`Grande`]])),
+      row(t`Réduire les animations`, '', toggle('calm', t`Réduire les animations`)),
+      row(t`Langue`, '', `<select class="select" id="lang-select" aria-label="${t`Langue`}"><option value="auto">${t`Celle de Windows`}</option>${Object.entries(LANGS).map(([v, name]) => `<option value="${v}" ${prefs.get('lang') === v ? 'selected' : ''}>${name}</option>`).join('')}</select>`),
     ])}
-    ${group('Catalogue', [
-      row('Afficher les versions peintes', 'Chaque couleur officielle apparaît comme un item à part.', toggle('painted', 'Afficher les versions peintes')),
-      row('Décals de la même voiture seulement', 'Le jeu ne sait pas afficher un décal prévu pour une autre voiture.', toggle('sameCar', 'Décals de la même voiture seulement')),
+    ${group(t`Catalogue`, [
+      row(t`Afficher les versions peintes`, t`Chaque couleur officielle apparaît comme un item à part.`, toggle('painted', t`Afficher les versions peintes`)),
+      row(t`Décals de la même voiture seulement`, t`Le jeu ne sait pas afficher un décal prévu pour une autre voiture.`, toggle('sameCar', t`Décals de la même voiture seulement`)),
     ])}
-    ${group('Jeu', [
-      row('Dossier du jeu', game.valid ? esc(game.path) : 'Introuvable', `<div class="end"><button class="btn sm" data-act="detect">Détecter</button><button class="btn sm" data-act="choose">Choisir…</button></div>`),
-      row('Sauvegardes', 'Les fichiers d’origine de chaque item modifié.', '<button class="btn sm" data-act="open-backups">Ouvrir le dossier</button>'),
-      row('Tout restaurer', swaps.length ? `${plural(swaps.length, 'swap actif', 'swaps actifs')}` : 'Aucun swap actif', `<button class="btn sm danger" data-act="restore-all" ${swaps.length ? '' : 'disabled'}>Restaurer</button>`),
+    ${group(t`Jeu`, [
+      row(t`Dossier du jeu`, game.valid ? esc(game.path) : t`Introuvable`, `<div class="end"><button class="btn sm" data-act="detect">${t`Détecter`}</button><button class="btn sm" data-act="choose">${t`Choisir…`}</button></div>`),
+      row(t`Sauvegardes`, t`Les fichiers d’origine de chaque item modifié.`, `<button class="btn sm" data-act="open-backups">${t`Ouvrir le dossier`}</button>`),
+      row(t`Tout restaurer`, swaps.length ? plural(swaps.length, 'swap actif', 'swaps actifs') : t`Aucun swap actif`, `<button class="btn sm danger" data-act="restore-all" ${swaps.length ? '' : 'disabled'}>${t`Restaurer`}</button>`),
     ])}
     ${group('Discord', [
-      row('Rejoindre le Discord', 'Les nouveautés, de l’aide, et les idées des autres.', '<button class="btn sm" data-act="discord">Ouvrir Discord</button>'),
-      row('Signaler un bug', 'Wrap prépare un rapport, il ne te reste qu’à le coller.', '<button class="btn sm" data-act="bug">Signaler…</button>'),
+      row(t`Rejoindre le Discord`, t`Les nouveautés, de l’aide, et les idées des autres.`, `<button class="btn sm" data-act="discord">${t`Ouvrir Discord`}</button>`),
+      row(t`Signaler un bug`, t`Wrap prépare un rapport, il ne te reste qu’à le coller.`, `<button class="btn sm" data-act="bug">${t`Signaler…`}</button>`),
     ])}
-    ${group('À propos', [
-      row(`Wrap ${esc(version)}`, 'La version installée se met à jour toute seule au lancement. La version portable te prévient.', '<button class="btn sm" data-act="release-page">Voir la dernière version</button>'),
+    ${group(t`À propos`, [
+      row(`Wrap ${esc(version)}`, t`La version installée se met à jour toute seule au lancement. La version portable te prévient.`, `<button class="btn sm" data-act="release-page">${t`Voir la dernière version`}</button>`),
     ])}
   </div>`;
   applyVars(view);
@@ -838,28 +845,28 @@ function setPref(key, value) {
 }
 
 function renderPresets() {
-  setTitle('Presets', 'Sauvegarde un ensemble de swaps, réapplique-le en un clic, partage-le avec un code.');
+  setTitle(t`Presets`, t`Sauvegarde un ensemble de swaps, réapplique-le en un clic, partage-le avec un code.`);
   const view = $('#view');
   const head = `<div class="section-head">
-      <button class="btn sm primary" data-act="save-preset" ${state.status.swaps.length ? '' : 'disabled'}>${ico('plus')}Sauvegarder les swaps actuels</button>
-      <button class="btn sm" data-act="import-preset">${ico('upload')}Importer un fichier</button>
-      <button class="btn sm" data-act="paste-code">${ico('copy')}Coller un code</button>
+      <button class="btn sm primary" data-act="save-preset" ${state.status.swaps.length ? '' : 'disabled'}>${ico('plus')}${t`Sauvegarder les swaps actuels`}</button>
+      <button class="btn sm" data-act="import-preset">${ico('upload')}${t`Importer un fichier`}</button>
+      <button class="btn sm" data-act="paste-code">${ico('copy')}${t`Coller un code`}</button>
     </div>`;
   if (!state.presets.length) {
-    view.innerHTML = head + `<div class="empty">${ico('bookmark')}<h3>Aucun preset</h3><div>Applique quelques swaps, puis sauvegarde-les ici.</div></div>`;
+    view.innerHTML = head + `<div class="empty">${ico('bookmark')}<h3>${t`Aucun preset`}</h3><div>${t`Applique quelques swaps, puis sauvegarde-les ici.`}</div></div>`;
     return;
   }
   const blocked = !state.status.game.valid;
   view.innerHTML = head + `<div class="list">${state.presets.map((p, i) => {
     const names = p.swaps.slice(0, 6).map((s) => state.byId.get(s.targetId)?.Product).filter(Boolean);
     return `<div class="preset">
-      <div><div class="n">${esc(p.name)}</div><div class="s">${plural(p.swaps.length, 'swap', 'swaps')}, créé ${relTime(p.createdAt)}</div>
+      <div><div class="n">${esc(p.name)}</div><div class="s">${t`${plural(p.swaps.length, 'swap', 'swaps')}, créé ${relTime(p.createdAt)}`}</div>
         <div class="chips">${names.map((n) => `<span class="mini-chip">${esc(n)}</span>`).join('')}${p.swaps.length > 6 ? `<span class="mini-chip">+${p.swaps.length - 6}</span>` : ''}</div></div>
       <div class="end">
-        <button class="btn sm primary" data-act="apply-preset" data-id="${p.id}" ${blocked || !p.swaps.length ? 'disabled' : ''}>${ico('play')}Appliquer</button>
-        <button class="btn sm" data-act="copy-code" data-id="${p.id}" ${p.swaps.length ? '' : 'disabled'}>${ico('copy')}Copier le code</button>
-        <button class="btn sm" data-act="export-preset" data-id="${p.id}" title="Exporter dans un fichier">${ico('download')}</button>
-        <button class="btn sm ghost" data-act="delete-preset" data-id="${p.id}" title="Supprimer">${ico('trash')}</button>
+        <button class="btn sm primary" data-act="apply-preset" data-id="${p.id}" ${blocked || !p.swaps.length ? 'disabled' : ''}>${ico('play')}${t`Appliquer`}</button>
+        <button class="btn sm" data-act="copy-code" data-id="${p.id}" ${p.swaps.length ? '' : 'disabled'}>${ico('copy')}${t`Copier le code`}</button>
+        <button class="btn sm" data-act="export-preset" data-id="${p.id}" title="${t`Exporter dans un fichier`}">${ico('download')}</button>
+        <button class="btn sm ghost" data-act="delete-preset" data-id="${p.id}" title="${t`Supprimer`}">${ico('trash')}</button>
       </div></div>`;
   }).join('')}</div>`;
   applyVars(view);
@@ -891,7 +898,7 @@ function pickItem(id, paintKey = '', card = null) {
     state.colour = '';
   } else {
     const paint = state.paints.find((p) => p.name === paintKey) || null;
-    if (it.ID === state.owned.ID && !paint) return toast("C'est déjà l'item que tu possèdes. Choisis une de ses versions peintes, ou un autre item.", 'err');
+    if (it.ID === state.owned.ID && !paint) return toast(t`C’est déjà l’item que tu possèdes. Choisis une de ses versions peintes, ou un autre item.`, 'err');
     // A painted version of the owned item itself is a paint, not a swap.
     state.target = it.ID === state.owned.ID ? null : it;
     state.paint = paint;
@@ -907,25 +914,28 @@ function pickItem(id, paintKey = '', card = null) {
   })).finally(() => fly($(`.slot.${slot} .thumb-mini`), ''));
 }
 
+// The texts of index.html.
+document.querySelectorAll('.nav-item > span:not([class]), #search-wrap .hint').forEach((el) => { el.textContent = t(el.textContent); });
+document.querySelectorAll('.nav, #composer').forEach((el) => { el.ariaLabel = t(el.ariaLabel); });
+
 const actions = {
   async detect(btn) {
     await withLoading(btn, async () => {
       const g = await api.detectGame();
-      toast(g.valid ? `Jeu trouvé (${SOURCE[g.source]}).` : 'Aucune installation trouvée. Choisis le dossier à la main.', g.valid ? 'ok' : 'err');
+      toast(g.valid ? t`Jeu trouvé (${t(SOURCE[g.source])}).` : t`Aucune installation trouvée. Choisis le dossier à la main.`, g.valid ? 'ok' : 'err');
     });
     await refreshStatus(); renderView();
   },
   async choose(btn) {
-    await withLoading(btn, async () => { const g = await api.chooseGameDir(); if (g?.valid) toast('Dossier du jeu enregistré.'); });
+    await withLoading(btn, async () => { const g = await api.chooseGameDir(`${t`Dossier du jeu`} (TAGame\\CookedPCConsole)`); if (g?.valid) toast(t`Dossier du jeu enregistré.`); });
     await refreshStatus(); renderView();
   },
   async apply(btn) {
     const { owned, target, paint } = state;
     await withLoading(btn, async () => {
       await api.applySwap(owned.ID, target ? target.ID : null, paint);
-      const colour = paint ? (paint.name === 'Custom' ? 'couleur perso' : paintName(paint)) : '';
-      const what = target ? `${owned.Product} → ${target.Product}${paint ? ` en ${colour}` : ''}` : `${owned.Product} peint en ${colour}`;
-      toast(`${what}. Lance le jeu pour voir le résultat.`);
+      const what = `${owned.Product}${target ? ` → ${target.Product}` : ''}${paint ? ` (${paintLabel(paint)})` : ''}`;
+      toast(t`${what}. Lance le jeu pour voir le résultat.`);
       state.owned = state.target = state.paint = null;
       state.active = 'owned';
     });
@@ -940,13 +950,12 @@ const actions = {
         row.classList.add('leaving');
         await new Promise((r) => setTimeout(r, 330));
       }
-      toast('Fichier d’origine restauré.');
+      toast(t`Fichier d’origine restauré.`);
     });
     await refreshStatus(); glide(renderView);
   },
   async 'restore-all'(btn) {
-    const n = state.status.swaps.length;
-    const ok = await modal({ title: 'Tout restaurer ?', text: `Les ${plural(n, 'fichier', 'fichiers')} d'origine seront remis en place depuis les sauvegardes. Ton jeu reviendra exactement à son état initial.`, confirm: 'Tout restaurer', danger: true });
+    const ok = await modal({ title: t`Tout restaurer ?`, text: t`Tous les fichiers d’origine seront remis en place depuis les sauvegardes. Ton jeu reviendra exactement à son état initial.`, confirm: t`Tout restaurer`, danger: true });
     if (!ok) return;
     await withLoading(btn, async () => { const c = await api.restoreAll(); state.ball = null; toast(`${plural(c, 'fichier restauré', 'fichiers restaurés')}.`); });
     await refreshStatus(); renderView();
@@ -960,12 +969,12 @@ const actions = {
     await refreshStatus(); glide(renderView);
   },
   async 'ball-pick'(btn) {
-    await withLoading(btn, async () => { state.ballPick = await api.pickBallSkin() || state.ballPick; });
+    await withLoading(btn, async () => { state.ballPick = await api.pickBallSkin(t`Texture du ballon`) || state.ballPick; });
     glide(renderView);
   },
   'ball-drop'() { state.ballPick = null; glide(renderView); },
   async 'decal-pick'(btn) {
-    await withLoading(btn, async () => { state.decalPick = await api.pickDecal(null) || state.decalPick; });
+    await withLoading(btn, async () => { state.decalPick = await api.pickDecal(null, t`Décal perso (le fichier .json)`) || state.decalPick; });
     glide(renderView);
   },
   'decal-drop'() { state.decalPick = null; glide(renderView); },
@@ -974,54 +983,54 @@ const actions = {
     const field = $('#decal-owned');
     const wanted = norm(field.value.trim());
     const owned = state.items.find((i) => i.Category === 'decal' && i.CompatibleBodyId === bodyId && norm(i.Product) === wanted);
-    if (!owned) { field.focus(); return toast('Choisis dans la liste un décal que tu possèdes sur cette voiture.', 'err'); }
+    if (!owned) { field.focus(); return toast(t`Choisis dans la liste un décal que tu possèdes sur cette voiture.`, 'err'); }
     await withLoading(btn, async () => {
       await api.applyDecal(owned.ID);
       state.decalPick = null;
-      toast(`« ${name} » s’affichera à la place de ${owned.Product}.`);
+      toast(t`« ${name} » s’affichera à la place de ${owned.Product}.`);
     });
     await refreshStatus(); glide(renderView);
   },
   async 'ball-skin'(btn) {
-    await withLoading(btn, async () => { const r = await api.applyBallSkin(); state.ballPick = state.ball = null; toast(`Texture « ${r.skin} » appliquée au ballon.`); });
+    await withLoading(btn, async () => { const r = await api.applyBallSkin(); state.ballPick = state.ball = null; toast(t`Texture « ${r.skin} » appliquée au ballon.`); });
     await refreshStatus(); glide(renderView);
   },
   async 'bar-reset'(btn) {
     const gauge = state.status.swaps.find((s) => s.owned.ID === -3);
-    await withLoading(btn, async () => { await (gauge.skin ? api.applyGauge('', null, null) : api.revertSwap(gauge.id)); toast('Barre de boost remise à sa couleur d’origine.'); });
+    await withLoading(btn, async () => { await (gauge.skin ? api.applyGauge('', null, null) : api.revertSwap(gauge.id)); toast(t`Barre de boost remise à sa couleur d’origine.`); });
     await refreshStatus(); glide(renderView);
   },
   'fav-only'() { state.favOnly = !state.favOnly; $('#view').scrollTop = 0; glide(renderView); },
   async 'copy-code'(btn) {
     await withLoading(btn, async () => {
       const code = await api.presetCode(btn.dataset.id);
-      await copy(code, 'Code copié. Colle-le à ton pote.', 'Code du preset');
+      await copy(code, t`Code copié. Colle-le à ton pote.`, t`Code du preset`);
     });
   },
   async 'paste-code'(btn) {
-    const code = await modal({ title: 'Coller un code', text: 'Colle le code reçu, de WRAP- jusqu’à la fin. Rien n’est appliqué : il devient un preset.', input: 'WRAP-…', max: 100000, confirm: 'Ajouter' });
+    const code = await modal({ title: t`Coller un code`, text: t`Colle le code reçu, de WRAP- jusqu’à la fin. Rien n’est appliqué : il devient un preset.`, input: 'WRAP-…', max: 100000, confirm: t`Ajouter` });
     if (!code) return;
-    await withLoading(btn, async () => { const p = await api.importCode(code); toast(`Preset « ${p.name} » ajouté.`); });
+    await withLoading(btn, async () => { const p = await api.importCode(code); toast(t`Preset « ${p.name} » ajouté.`); });
     state.presets = await api.listPresets(); glide(renderView);
   },
   async 'release-page'() { await api.openReleasePage(); },
   async discord() { await api.openDiscord(false); },
   async bug() {
     const report = await bugReport();
-    if (!await modal({ title: 'Signaler un bug', text: 'Wrap copie un rapport : version, Windows, swaps actifs et dernières erreurs, sans ton nom ni tes dossiers. Puis il ouvre le salon des bugs : crée un post, colle le rapport avec Ctrl+V et explique ce qui s’est passé.', confirm: 'Copier et ouvrir Discord' })) return;
-    await copy(report, 'Rapport copié. Colle-le dans Discord avec Ctrl+V.', 'Rapport de bug');
+    if (!await modal({ title: t`Signaler un bug`, text: t`Wrap copie un rapport : version, Windows, swaps actifs et dernières erreurs, sans ton nom ni tes dossiers. Puis il ouvre le salon des bugs : crée un post, colle le rapport avec Ctrl+V et explique ce qui s’est passé.`, confirm: t`Copier et ouvrir Discord` })) return;
+    await copy(report, t`Rapport copié. Colle-le dans Discord avec Ctrl+V.`, t`Rapport de bug`);
     await api.openDiscord(true);
   },
   async dismiss(btn) {
-    await withLoading(btn, async () => { const n = await api.dismissChanges(); toast(`${plural(n, 'swap oublié', 'swaps oubliés')}. Aucun fichier du jeu n'a été touché.`); });
+    await withLoading(btn, async () => { const n = await api.dismissChanges(); toast(t`${plural(n, 'swap oublié', 'swaps oubliés')}. Aucun fichier du jeu n’a été touché.`); });
     await refreshStatus(); renderView();
   },
   async 'same-car'() { state.sameCar = !state.sameCar; renderView(); },
   async 'open-backups'() { await api.openBackupDir(); if (isMock) toast('Ouvrirait le dossier des sauvegardes.'); },
   async 'save-preset'(btn) {
-    const name = await modal({ title: 'Nouveau preset', text: 'Donne un nom à ta config actuelle.', input: 'Ex. : Garage du dimanche', confirm: 'Sauvegarder' });
+    const name = await modal({ title: t`Nouveau preset`, text: t`Donne un nom à ta config actuelle.`, input: t`Ex. : Garage du dimanche`, confirm: t`Sauvegarder` });
     if (!name) return;
-    await withLoading(btn, async () => { await api.savePreset(name); toast(`Preset « ${name} » sauvegardé.`); });
+    await withLoading(btn, async () => { await api.savePreset(name); toast(t`Preset « ${name} » sauvegardé.`); });
     state.presets = await api.listPresets(); renderView();
   },
   async 'apply-preset'(btn) {
@@ -1029,15 +1038,15 @@ const actions = {
     await refreshStatus(); renderView();
   },
   async 'export-preset'(btn) {
-    await withLoading(btn, async () => { const p = await api.exportPreset(btn.dataset.id); if (p) toast(`Exporté : ${p}`); });
+    await withLoading(btn, async () => { const p = await api.exportPreset(btn.dataset.id); if (p) toast(t`Exporté : ${p}`); });
   },
   async 'import-preset'(btn) {
-    await withLoading(btn, async () => { const p = await api.importPreset(); if (p) toast(`Preset « ${p.name} » importé.`); });
+    await withLoading(btn, async () => { const p = await api.importPreset(); if (p) toast(t`Preset « ${p.name} » importé.`); });
     state.presets = await api.listPresets(); renderView();
   },
   async 'delete-preset'(btn) {
     const p = state.presets.find((x) => x.id === btn.dataset.id);
-    const ok = await modal({ title: 'Supprimer ce preset ?', text: `« ${p.name} » sera supprimé. Les swaps déjà appliqués ne changent pas.`, confirm: 'Supprimer', danger: true });
+    const ok = await modal({ title: t`Supprimer ce preset ?`, text: t`« ${p.name} » sera supprimé. Les swaps déjà appliqués ne changent pas.`, confirm: t`Supprimer`, danger: true });
     if (!ok) return;
     await api.deletePreset(p.id);
     state.presets = await api.listPresets(); renderView();
@@ -1106,20 +1115,22 @@ document.addEventListener('change', (e) => {
   if (e.target.id === 'colour-select') { state.colour = e.target.value; glide(renderView); }
   if (e.target.id === 'rarity-select') { state.rarity = e.target.value || null; glide(renderView); }
   if (e.target.dataset.pref) setPref(e.target.dataset.pref, e.target.checked);
+  // Every text is read once, at the start: open the page again, on this view.
+  if (e.target.id === 'lang-select') { prefs.set('lang', e.target.value); location.hash = 'settings'; location.reload(); }
   if (e.target.id === 'same-car') { setPref('sameCar', e.target.checked); glide(renderView); }
   if (e.target.id === 'decal-which') {
     const kept = $('#decal-owned').value;
-    api.pickDecal(Number(e.target.value)).then((d) => { state.decalPick = d; renderView(); $('#decal-owned').value = kept; }).catch((x) => toast(String(x?.message || x), 'err'));
+    api.pickDecal(Number(e.target.value), '').then((d) => { state.decalPick = d; renderView(); $('#decal-owned').value = kept; }).catch((x) => toast(String(x?.message || x), 'err'));
   }
   if (e.target.id === 'bar-color') {
     const rgb = rgbOf(e.target.value);
-    withLoading(e.target.parentElement, async () => { await api.applyGauge('', null, rgb); toast('Barre de boost à ta couleur.'); })
+    withLoading(e.target.parentElement, async () => { await api.applyGauge('', null, rgb); toast(t`Barre de boost à ta couleur.`); })
       .then(refreshStatus).then(() => glide(renderView));
   }
   if (e.target.id === 'gauge-file' && e.target.files[0]) {
     const [file] = e.target.files;
     const name = file.name.replace(/\.[^.]+$/, '');
-    withLoading(e.target.parentElement, async () => { await api.applyGauge(name, await toPng(file), state.status.swaps.find((s) => s.owned.ID === -3)?.paint?.rgb || null); toast(`Logo « ${name} » placé dans la jauge.`); })
+    withLoading(e.target.parentElement, async () => { await api.applyGauge(name, await toPng(file), state.status.swaps.find((s) => s.owned.ID === -3)?.paint?.rgb || null); toast(t`Logo « ${name} » placé dans la jauge.`); })
       .then(refreshStatus).then(() => glide(renderView));
   }
   if (e.target.id === 'paint-custom') {
@@ -1134,7 +1145,7 @@ document.addEventListener('submit', async (e) => {
   e.preventDefault();
   const custom = $('#title-custom').value;
   const color = rgbOf($('#title-color').value);
-  await withLoading($('button[type=submit]', e.target), async () => { await api.applyTitle($('#title-owned').value, custom, color); toast(`Titre « ${custom.trim().toUpperCase()} » appliqué. Lance le jeu pour le voir.`); });
+  await withLoading($('button[type=submit]', e.target), async () => { await api.applyTitle($('#title-owned').value, custom, color); toast(t`Titre « ${custom.trim().toUpperCase()} » appliqué. Lance le jeu pour le voir.`); });
   await refreshStatus(); glide(renderView);
 });
 
@@ -1170,6 +1181,7 @@ addEventListener('unhandledrejection', (e) => { if (!(e.reason instanceof DOMExc
 // ------------------------------------------------------------------ boot --
 async function boot() {
   hydrateIcons();
+  if (location.hash === '#settings') { state.view = 'settings'; history.replaceState(null, '', location.pathname + location.search); }
   tellTheme();
   const [items, status, presets, paints] = await Promise.all([api.listItems(), api.getStatus(), api.listPresets(), api.listPaints()]);
   state.paints = paints;
@@ -1210,5 +1222,5 @@ function demoFromUrl() {
 
 boot().catch((e) => {
   console.error(e);
-  $('#view').innerHTML = `<div class="empty">${ico('alert')}<h3>Impossible de démarrer</h3><div>${esc(e?.message || e)}</div></div>`;
+  $('#view').innerHTML = `<div class="empty">${ico('alert')}<h3>${t`Impossible de démarrer`}</h3><div>${esc(tError(e?.message || e))}</div></div>`;
 });

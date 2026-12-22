@@ -2,7 +2,7 @@
 // is drawn, so a light theme does not flash black on start.
 window.prefs = (() => {
   const KEY = 'wrap-prefs';
-  const values = { theme: 'dark', accent: 'blue', size: 'medium', calm: false, painted: true, sameCar: true, favourites: [] };
+  const values = { lang: 'auto', theme: 'dark', accent: 'blue', size: 'medium', calm: false, painted: true, sameCar: true, favourites: [] };
   try {
     const saved = JSON.parse(localStorage.getItem(KEY));
     for (const k in saved) if (saved[k]?.constructor === values[k]?.constructor) values[k] = saved[k];

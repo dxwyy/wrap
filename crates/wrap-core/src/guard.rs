@@ -38,7 +38,7 @@ impl GameDir {
                 return Ok(Self { root });
             }
         }
-        Err(Error::msg(format!("not a game folder (TAGame/CookedPCConsole with TAGame.upk not found): {}", path.display())))
+        Err(Error::msg(format!("Ce dossier n'est pas celui du jeu (TAGame/CookedPCConsole avec TAGame.upk) : {}", path.display())))
     }
 
     pub fn root(&self) -> &Path {

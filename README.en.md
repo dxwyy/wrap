@@ -29,14 +29,13 @@ Wrap is open source, updates itself from this repository (its **only network con
 - **Automatic updates**: on start, Wrap installs the latest version published here, after checking its signature.
 - **Active swaps list**, undo one by one or "Restore all".
 - **Presets**: save a set of swaps, apply it again in one click, export or import it as JSON.
+- **7 languages**, picked from the language of Windows: English, French, Spanish, Portuguese, German, Italian and Dutch. Any other language gets English.
 - **Automatic detection** of the game (Epic Games and Steam), or pick the folder yourself.
 - **Safety**: SHA-256 backup before any change, writes limited to the `CookedPCConsole` folder, detection of files replaced by a game update.
 
 ![Active swaps, with a game update detected](docs/screenshots/swaps.png)
 
 ![Presets](docs/screenshots/presets.png)
-
-The interface is in French for now.
 
 ## Install
 

@@ -94,8 +94,8 @@ fn detect_game(app: State<App>) -> Res<GameInfo> {
 }
 
 #[tauri::command]
-async fn choose_game_dir(handle: tauri::AppHandle, app: State<'_, App>) -> Res<Option<GameInfo>> {
-    let Some(picked) = handle.dialog().file().set_title("Dossier du jeu (TAGame\\CookedPCConsole)").blocking_pick_folder() else {
+async fn choose_game_dir(handle: tauri::AppHandle, app: State<'_, App>, title: String) -> Res<Option<GameInfo>> {
+    let Some(picked) = handle.dialog().file().set_title(title).blocking_pick_folder() else {
         return Ok(None);
     };
     let path: PathBuf = picked.into_path().map_err(err)?;
@@ -113,8 +113,8 @@ fn apply_swap(app: State<App>, owned_id: i64, target_id: Option<i64>, paint: Opt
 /// Puts a picture chosen by the user on the standard ball: a PNG, or the
 /// item.json of a custom texture pack. Returns None when the user cancels.
 #[tauri::command]
-async fn pick_ball_skin(handle: tauri::AppHandle, app: State<'_, App>) -> Res<Option<Picked>> {
-    let Some(src) = handle.dialog().file().set_title("Texture du ballon").add_filter("Texture (PNG) ou item.json", &["png", "json"]).blocking_pick_file() else {
+async fn pick_ball_skin(handle: tauri::AppHandle, app: State<'_, App>, title: String) -> Res<Option<Picked>> {
+    let Some(src) = handle.dialog().file().set_title(title).add_filter("PNG, item.json", &["png", "json"]).blocking_pick_file() else {
         return Ok(None);
     };
     let path = src.into_path().map_err(err)?;
@@ -143,11 +143,11 @@ async fn ball_model(app: State<'_, App>) -> Res<Ball> {
 /// Reads a custom decal the user picks, or decal number `which` of the file
 /// picked before.
 #[tauri::command]
-async fn pick_decal(handle: tauri::AppHandle, app: State<'_, App>, which: Option<usize>) -> Res<Option<PickedDecal>> {
+async fn pick_decal(handle: tauri::AppHandle, app: State<'_, App>, which: Option<usize>, title: String) -> Res<Option<PickedDecal>> {
     let known = app.decal.lock().unwrap().as_ref().map(|d| d.0.clone()).filter(|_| which.is_some());
     let path = match known {
         Some(path) => path,
-        None => match handle.dialog().file().set_title("Décal perso (le fichier .json)").add_filter("Décal (.json)", &["json"]).blocking_pick_file() {
+        None => match handle.dialog().file().set_title(title).add_filter("JSON", &["json"]).blocking_pick_file() {
             Some(src) => src.into_path().map_err(err)?,
             None => return Ok(None),
         },

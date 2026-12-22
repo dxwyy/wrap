@@ -29,6 +29,7 @@ Wrap est open source, se met à jour tout seul depuis ce dépôt (c'est sa **seu
 - **Mises à jour automatiques** : au lancement, Wrap installe la dernière version publiée ici, après avoir vérifié sa signature.
 - **Liste des swaps actifs**, avec annulation un par un ou « Tout restaurer ».
 - **Presets** : enregistre un ensemble de swaps, réapplique-le en un clic, exporte-le ou importe-le en JSON.
+- **7 langues**, choisies selon celle de Windows : français, anglais, espagnol, portugais, allemand, italien et néerlandais. Toute autre langue affiche l'anglais.
 - **Détection automatique** du jeu (Epic Games et Steam), ou choix du dossier à la main.
 - **Sécurité** : sauvegarde avec empreinte SHA-256 avant toute modification, écriture limitée au dossier `CookedPCConsole`, détection des fichiers remplacés par une mise à jour.
 

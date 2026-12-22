@@ -1,6 +1,6 @@
 {
   "productName": "Wrap",
-  "version": "0.6.0",
+  "version": "0.6.1",
   "identifier": "app.wrap.local",
   "build": {
     "frontendDist": "../ui"
@@ -36,7 +36,7 @@
     ],
     "publisher": "Wrap contributors",
     "license": "GPL-3.0-only",
-    "shortDescription": "Swaps et peintures visibles seulement chez toi",
+    "shortDescription": "Item swaps and paints that only you can see",
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",
@@ -49,7 +49,8 @@
         "type": "skip"
       },
       "nsis": {
-        "installMode": "currentUser"
+        "installMode": "currentUser",
+        "languages": ["English", "French", "Spanish", "PortugueseBR", "German", "Italian", "Dutch"]
       }
     }
   },

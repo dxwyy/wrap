@@ -18,6 +18,9 @@ use wrap_core::upk::crypto::KeyRing;
 use wrap_core::Item;
 
 const GAME_EXE: &str = "RocketLeague.exe";
+/// Invitations to Wrap's Discord: its welcome channel, and its bug channel.
+const DISCORD: &str = "https://discord.gg/7ytyB7h2Td";
+const DISCORD_BUGS: &str = "https://discord.gg/RNYxMVxjub";
 
 struct App {
     core: Mutex<Manager>,
@@ -319,8 +322,19 @@ async fn get_thumbnails(app: State<'_, App>, ids: Vec<i64>) -> Res<std::collecti
 #[tauri::command(async)]
 fn open_backup_dir(app: State<App>) -> Res<()> {
     let dir = app.core().backup_dir().to_path_buf();
+    open(dir)
+}
+
+/// Opens the invitation in the browser. Wrap itself sends nothing.
+#[tauri::command]
+fn open_discord(bugs: bool) -> Res<()> {
+    open(if bugs { DISCORD_BUGS } else { DISCORD })
+}
+
+/// Opens a folder or a page with the system's own app.
+fn open(what: impl AsRef<std::ffi::OsStr>) -> Res<()> {
     let opener = if cfg!(windows) { "explorer" } else if cfg!(target_os = "macos") { "open" } else { "xdg-open" };
-    std::process::Command::new(opener).arg(dir).spawn().map(|_| ()).map_err(err)
+    std::process::Command::new(opener).arg(what).spawn().map(|_| ()).map_err(err)
 }
 
 /// Wrap often stays open during a match. While its window is not the one in
@@ -424,6 +438,7 @@ fn main() {
             export_preset,
             import_preset,
             open_backup_dir,
+            open_discord,
             get_thumbnails,
             list_paints,
             set_theme,

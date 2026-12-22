@@ -40,6 +40,7 @@ const real = {
   exportPreset: (presetId) => call('export_preset', { presetId }),
   importPreset: () => call('import_preset'),
   openBackupDir: () => call('open_backup_dir'),
+  openDiscord: (bugs) => call('open_discord', { bugs }),
   updateStatus: () => call('update_status'),
   openReleasePage: () => call('open_release_page'),
   // Paths to cached PNGs, turned into local asset URLs (no network).
@@ -234,6 +235,7 @@ const mockApi = {
   async exportPreset(id) { await wait(200); return `C:\\Users\\toi\\Documents\\${mock.presets.find((p) => p.id === id).name}.json`; },
   async importPreset() { await wait(200); const p = { id: `p${Date.now()}`, name: 'Preset importé', createdAt: Date.now(), swaps: [] }; mock.presets.unshift(p); return p; },
   async openBackupDir() {},
+  async openDiscord() {},
   // ?update=downloading|installing|available|failed shows the update banner.
   async updateStatus() { return { state: flags.get('update') || '', version: '9.9.9' }; },
   async openReleasePage() {},

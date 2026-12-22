@@ -221,7 +221,9 @@ function computeResults() {
 }
 
 // ---------------------------------------------------------------- toasts --
+const lastErrors = []; // for the bug report
 function toast(msg, kind = 'ok') {
+  if (kind === 'err') { lastErrors.unshift(`${new Date().toLocaleTimeString('fr-FR')} ${msg}`); lastErrors.length = Math.min(lastErrors.length, 5); }
   const el = document.createElement('div');
   el.className = `toast ${kind}`;
   el.innerHTML = `${ico(kind === 'ok' ? 'check' : 'alert')}<div>${esc(msg)}</div>`;
@@ -270,6 +272,28 @@ async function withLoading(btn, fn) {
   try { return await fn(); }
   catch (e) { toast(String(e?.message || e), 'err'); }
   finally { btn?.classList.remove('loading'); }
+}
+
+async function copy(text, done, title) {
+  try { await navigator.clipboard.writeText(text); toast(done); }
+  catch { await modal({ title, text: 'Copie ce texte en entier.', input: 'Texte', value: text, max: 100000, confirm: 'Fermer' }); }
+}
+
+// What helps to find a bug, and nothing about the person: no game path, no
+// Windows user name, no text they typed. Cut to fit in one Discord message.
+async function bugReport() {
+  const { version, game, gameRunning, changedFiles, swaps } = state.status;
+  const os = await navigator.userAgentData?.getHighEntropyValues(['platformVersion']);
+  const windows = os?.platform === 'Windows' ? `Windows ${parseInt(os.platformVersion) >= 13 ? 11 : 10}` : os?.platform || '?';
+  const lines = [
+    `Wrap ${version} · ${windows}`,
+    `Jeu : ${game.valid ? SOURCE[game.source] || '?' : 'introuvable'}${gameRunning ? ', lancé' : ''}`,
+    ...(lastErrors.length ? ['Dernières erreurs :', ...lastErrors.map((e) => `- ${e.replace(/[a-z]:\\(?:[^\\\n]*\\)*/gi, '…\\')}`)] : ['Aucune erreur affichée.']),
+    ...(changedFiles.length ? [`Changés par le jeu : ${changedFiles.join(', ')}`] : []),
+    `Swaps actifs : ${swaps.length}`,
+    ...swaps.map((s) => `- ${s.owned.Product} → ${s.target.Product}${s.paint ? ` (${s.paint.name})` : ''} [${s.file}]`),
+  ];
+  return `\`\`\`\n${lines.join('\n').slice(0, 1800)}\n\`\`\`\n`;
 }
 
 // -------------------------------------------------------------- sidebar --
@@ -784,6 +808,10 @@ function renderSettings() {
       row('Sauvegardes', 'Les fichiers d’origine de chaque item modifié.', '<button class="btn sm" data-act="open-backups">Ouvrir le dossier</button>'),
       row('Tout restaurer', swaps.length ? `${plural(swaps.length, 'swap actif', 'swaps actifs')}` : 'Aucun swap actif', `<button class="btn sm danger" data-act="restore-all" ${swaps.length ? '' : 'disabled'}>Restaurer</button>`),
     ])}
+    ${group('Discord', [
+      row('Rejoindre le Discord', 'Les nouveautés, de l’aide, et les idées des autres.', '<button class="btn sm" data-act="discord">Ouvrir Discord</button>'),
+      row('Signaler un bug', 'Wrap prépare un rapport, il ne te reste qu’à le coller.', '<button class="btn sm" data-act="bug">Signaler…</button>'),
+    ])}
     ${group('À propos', [
       row(`Wrap ${esc(version)}`, 'La version installée se met à jour toute seule au lancement. La version portable te prévient.', '<button class="btn sm" data-act="release-page">Voir la dernière version</button>'),
     ])}
@@ -967,8 +995,7 @@ const actions = {
   async 'copy-code'(btn) {
     await withLoading(btn, async () => {
       const code = await api.presetCode(btn.dataset.id);
-      try { await navigator.clipboard.writeText(code); toast('Code copié. Colle-le à ton pote.'); }
-      catch { await modal({ title: 'Code du preset', text: 'Copie ce texte en entier.', input: 'Code', value: code, max: 100000, confirm: 'Fermer' }); }
+      await copy(code, 'Code copié. Colle-le à ton pote.', 'Code du preset');
     });
   },
   async 'paste-code'(btn) {
@@ -978,6 +1005,13 @@ const actions = {
     state.presets = await api.listPresets(); glide(renderView);
   },
   async 'release-page'() { await api.openReleasePage(); },
+  async discord() { await api.openDiscord(false); },
+  async bug() {
+    const report = await bugReport();
+    if (!await modal({ title: 'Signaler un bug', text: 'Wrap copie un rapport : version, Windows, swaps actifs et dernières erreurs, sans ton nom ni tes dossiers. Puis il ouvre le salon des bugs : crée un post, colle le rapport avec Ctrl+V et explique ce qui s’est passé.', confirm: 'Copier et ouvrir Discord' })) return;
+    await copy(report, 'Rapport copié. Colle-le dans Discord avec Ctrl+V.', 'Rapport de bug');
+    await api.openDiscord(true);
+  },
   async dismiss(btn) {
     await withLoading(btn, async () => { const n = await api.dismissChanges(); toast(`${plural(n, 'swap oublié', 'swaps oubliés')}. Aucun fichier du jeu n'a été touché.`); });
     await refreshStatus(); renderView();

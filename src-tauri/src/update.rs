@@ -67,6 +67,5 @@ pub fn update_status(notice: State<Notice>) -> Info {
 /// Opens Wrap's own release page in the browser.
 #[tauri::command]
 pub fn open_release_page() -> Result<(), String> {
-    let opener = if cfg!(windows) { "explorer" } else if cfg!(target_os = "macos") { "open" } else { "xdg-open" };
-    std::process::Command::new(opener).arg(RELEASES).spawn().map(|_| ()).map_err(|e| e.to_string())
+    crate::open(RELEASES)
 }

@@ -63,6 +63,23 @@ jobs:
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ""
         run: npx tauri build --bundles nsis --config src-tauri/tauri.release.conf.json -- --locked
 
+      # Every copy updates itself: never publish one that does not start.
+      - name: Start Wrap, kill its page, check that both are there
+        shell: pwsh
+        run: |
+          $wrap = Start-Process target\release\wrap.exe -PassThru
+          $page = { Get-CimInstance Win32_Process -Filter "Name='msedgewebview2.exe'" | Where-Object CommandLine -match '--type=renderer' }
+          Start-Sleep 25
+          if ($wrap.HasExited) { throw "Wrap closed by itself (code $($wrap.ExitCode))" }
+          $old = @(& $page)
+          if (!$old) { throw 'Wrap shows no page' }
+          $old | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }
+          Start-Sleep 10
+          if ($wrap.HasExited) { throw 'Wrap closed with its page' }
+          if (!@(& $page)) { throw 'the page did not come back' }
+          'Wrap runs, and its page came back'
+          Stop-Process -Id $wrap.Id -Force
+
       - name: Collect files and SHA-256
         shell: bash
         run: |

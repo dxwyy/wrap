@@ -99,6 +99,10 @@ impl GameDir {
         Ok(fs::read(path)?)
     }
 
+    pub fn hash_file(&self, name: &str) -> Result<String> {
+        Ok(crate::sha256_file(&self.resolve(name)?)?)
+    }
+
     /// Replaces a package atomically: write a temp file next to it, flush,
     /// then rename over the original. The temp name is also checked.
     pub fn write_file(&self, name: &str, data: &[u8]) -> Result<()> {

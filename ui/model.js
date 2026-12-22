@@ -88,7 +88,8 @@ export function viewer({ label, width, height, size, yaw = 0.6, pitch = 0.35 }) 
 
   function step(now) {
     frame = 0;
-    if (!canvas.isConnected || !document.hasFocus()) return;
+    if (!canvas.isConnected) { canvas.width = canvas.height = 1; return; } // off the page: no picture to keep
+    if (!document.hasFocus()) return;
     const dt = Math.min(now - last, 50);
     last = now;
     if (!held) {
@@ -119,6 +120,7 @@ export function viewer({ label, width, height, size, yaw = 0.6, pitch = 0.35 }) 
     const img = new Image();
     img.src = picture;
     await img.decode();
+    if (canvas.width === 1) { canvas.width = width * 2; canvas.height = height * 2; }
     if (!gl) start();
     if (mesh !== shape) load(shape);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, img);

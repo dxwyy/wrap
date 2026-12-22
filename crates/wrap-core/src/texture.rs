@@ -13,6 +13,7 @@ use crate::upk::edit::EditPackage;
 use crate::upk::file_stem;
 use crate::upk::package::Package;
 use crate::{Error, Result};
+use std::borrow::Cow;
 
 /// Largest picture accepted, per side.
 pub const MAX_SIDE: u32 = 8192;
@@ -49,7 +50,10 @@ pub fn read_png(bytes: &[u8]) -> Result<Image> {
     let frame = reader.next_frame(&mut buf).map_err(|e| bad(&e))?;
     let px = &buf[..frame.buffer_size()];
     let rgba: Vec<u8> = match frame.color_type {
-        png::ColorType::Rgba => px.to_vec(),
+        png::ColorType::Rgba => {
+            buf.truncate(frame.buffer_size());
+            buf
+        }
         png::ColorType::Rgb => px.chunks_exact(3).flat_map(|c| [c[0], c[1], c[2], 255]).collect(),
         png::ColorType::GrayscaleAlpha => px.chunks_exact(2).flat_map(|c| [c[0], c[0], c[0], c[1]]).collect(),
         png::ColorType::Grayscale => px.iter().flat_map(|&g| [g, g, g, 255]).collect(),
@@ -59,9 +63,9 @@ pub fn read_png(bytes: &[u8]) -> Result<Image> {
 }
 
 /// Bilinear resize.
-pub fn resize(img: &Image, w: u32, h: u32) -> Image {
+pub fn resize(img: &Image, w: u32, h: u32) -> Cow<'_, Image> {
     if (img.width, img.height) == (w, h) {
-        return img.clone();
+        return Cow::Borrowed(img);
     }
     let (sw, sh) = (img.width as f32, img.height as f32);
     let px = |x: u32, y: u32, c: usize| img.rgba[((y * img.width + x) * 4) as usize + c] as f32;
@@ -81,7 +85,7 @@ pub fn resize(img: &Image, w: u32, h: u32) -> Image {
             }
         }
     }
-    Image { width: w, height: h, rgba }
+    Cow::Owned(Image { width: w, height: h, rgba })
 }
 
 /// Next mip level: average of each 2×2 square.
@@ -248,7 +252,7 @@ pub fn replace_texture(file: &[u8], package: &str, export: &str, img: &Image, ke
     let none = pkg.name_index("None");
     let unreadable = || Error::msg(format!("Texture {export} : format non pris en charge."));
 
-    let mut d = pkg.exports[i].data.clone();
+    let mut d = pkg.exports[i].data.to_vec();
     let (tags, end) = tags(&names, &d).ok_or_else(unreadable)?;
     let int = |n: &str| tags.iter().find(|t| t.name == n && t.ty == "IntProperty").and_then(|t| i32_at(&d, t.at));
     let (w0, h0) = (int("SizeX").ok_or_else(unreadable)? as u32, int("SizeY").ok_or_else(unreadable)? as u32);
@@ -292,7 +296,7 @@ pub fn replace_texture(file: &[u8], package: &str, export: &str, img: &Image, ke
         let (w, h) = (i32_at(&d, after).ok_or_else(unreadable)? as u32, i32_at(&d, after + 4).ok_or_else(unreadable)? as u32);
         // Smallest level at least this big (tiny mips are stored as 4×4).
         while level.width / 2 >= w.max(1) && level.height / 2 >= h.max(1) && (level.width > 1 || level.height > 1) {
-            level = half(&level);
+            level = Cow::Owned(half(&level));
         }
         let data = encode(&resize(&level, w.max(1), h.max(1)), format);
         for v in [BULK_INLINE as i32, data.len() as i32, data.len() as i32] {
@@ -303,20 +307,23 @@ pub fn replace_texture(file: &[u8], package: &str, export: &str, img: &Image, ke
         p = after + 8;
     }
     out.extend_from_slice(&d[p..]);
-    pkg.exports[i].data = out;
+    pkg.exports[i].data = out.into();
 
     let bytes = pkg.write().map_err(|e| Error::msg(e.to_string()))?;
+    drop(pkg);
     Package::open(&bytes, package, keys)?;
     Ok(bytes)
 }
 
 /// A picture resized without losing detail on the way down.
-pub(crate) fn fit(img: &Image, w: u32, h: u32) -> Image {
-    let mut img = img.clone();
+pub(crate) fn fit(mut img: Image, w: u32, h: u32) -> Image {
     while img.width / 2 >= w && img.height / 2 >= h && (img.width > w || img.height > h) {
         img = half(&img);
     }
-    resize(&img, w, h)
+    match resize(&img, w, h) {
+        Cow::Borrowed(_) => img,
+        Cow::Owned(small) => small,
+    }
 }
 
 /// Data of a new DXT5 texture showing `img`, every mip level inline, made on
@@ -357,12 +364,12 @@ pub(crate) fn new_texture(names: &[String], model: &[u8], img: &Image, none: i32
     let tail = d.get(p..)?.to_vec();
     d.truncate(end + 12);
     d.extend_from_slice(&levels.to_le_bytes());
-    let mut level = img.clone();
+    let mut level = Cow::Borrowed(img);
     for k in 0..levels as u32 {
         // The smallest levels are stored as one 4×4 block.
         let (w, h) = ((img.width >> k).max(4), (img.height >> k).max(4));
         if k > 0 {
-            level = half(&level);
+            level = Cow::Owned(half(&level));
         }
         let data = encode(&resize(&level, w, h), Format::Dxt5);
         for v in [BULK_INLINE as i32, data.len() as i32, data.len() as i32] {
@@ -530,9 +537,9 @@ pub fn recolor_bar(bar: &Image, color: [u8; 3]) -> Image {
 
 /// A copy small enough to show in the app, as a PNG.
 pub fn preview_png(img: &Image) -> Result<Vec<u8>> {
-    let mut img = img.clone();
+    let mut img = Cow::Borrowed(img);
     while img.width.max(img.height) > 1024 {
-        img = half(&img);
+        img = Cow::Owned(half(&img));
     }
     crate::thumbs::encode_png(&img)
 }

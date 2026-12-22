@@ -156,12 +156,13 @@ impl CustomDecal {
         for (i, png) in self.pngs.iter().enumerate() {
             let img = texture::read_png(png)?;
             let side = |v: u32| v.next_power_of_two().clamp(4, MAX_SIDE);
-            let img = texture::fit(&img, side(img.width), side(img.height));
+            let (w, h) = (side(img.width), side(img.height));
+            let img = texture::fit(img, w, h);
             let (none, dxt5, name) = (doc.name("None"), doc.name("PF_DXT5"), doc.name(&format!("Wrap_Decal_{i}")));
             let data = texture::new_texture(&doc.names.names, doc.data(model), &img, none, dxt5).ok_or_else(unknown)?;
             let mut e = doc.pkg.exports[model].clone();
             e.name = [name, 0];
-            e.data = data;
+            e.data = data.into();
             doc.pkg.add_export(e);
             textures.push(doc.pkg.exports.len() as i32);
         }
@@ -171,6 +172,7 @@ impl CustomDecal {
             }
         }
         let out = doc.pkg.write().map_err(|e| Error::msg(e.to_string()))?;
+        drop(doc);
         Package::open(&out, package, keys)?;
         Ok(out)
     }

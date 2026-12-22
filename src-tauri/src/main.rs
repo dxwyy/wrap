@@ -7,7 +7,7 @@ mod update;
 
 use std::path::PathBuf;
 use std::sync::Mutex;
-use sysinfo::{ProcessesToUpdate, System};
+use sysinfo::{ProcessRefreshKind, ProcessesToUpdate, System};
 use tauri::{Manager as _, State};
 use tauri_plugin_dialog::DialogExt;
 use wrap_core::manager::{GameInfo, Manager, Status, SwapRecord};
@@ -61,7 +61,7 @@ fn err(e: impl std::fmt::Display) -> String {
 impl App {
     fn game_running(&self) -> bool {
         let mut sys = self.sys.lock().unwrap();
-        sys.refresh_processes(ProcessesToUpdate::All, true);
+        sys.refresh_processes_specifics(ProcessesToUpdate::All, true, ProcessRefreshKind::nothing());
         sys.processes().values().any(|p| p.name().eq_ignore_ascii_case(GAME_EXE))
     }
 
@@ -70,20 +70,20 @@ impl App {
     }
 }
 
-// Async, like everything that may wait for a long write: the window would
-// freeze otherwise.
+// Off the window's thread, like everything that may wait for a long write:
+// the window would freeze otherwise.
 #[tauri::command]
 async fn get_status(app: State<'_, App>) -> Res<Status> {
     let running = app.game_running();
     Ok(app.core().status(running))
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn list_items(app: State<App>) -> Vec<Item> {
     app.core().items().to_vec()
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn detect_game(app: State<App>) -> Res<GameInfo> {
     let mut core = app.core();
     core.detect_game().map_err(err)?;
@@ -102,7 +102,7 @@ async fn choose_game_dir(handle: tauri::AppHandle, app: State<'_, App>) -> Res<O
 }
 
 /// Shows `target_id` instead of `owned_id`, paints it, or both.
-#[tauri::command]
+#[tauri::command(async)]
 fn apply_swap(app: State<App>, owned_id: i64, target_id: Option<i64>, paint: Option<Paint>) -> Res<SwapRecord> {
     app.core().apply(owned_id, target_id, paint, false).map_err(err)
 }
@@ -223,22 +223,22 @@ async fn restore_all(app: State<'_, App>) -> Res<usize> {
     app.core().restore_all(false).map_err(err)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn dismiss_changes(app: State<App>) -> Res<usize> {
     app.core().dismiss_changes().map_err(err)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn list_presets(app: State<App>) -> Vec<Preset> {
     app.core().presets.list().to_vec()
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn save_preset(app: State<App>, name: String) -> Res<Preset> {
     app.core().save_preset(&name).map_err(err)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn apply_preset(app: State<App>, preset_id: String) -> Res<usize> {
     let (ok, errors) = app.core().apply_preset(&preset_id, false).map_err(err)?;
     if !errors.is_empty() {
@@ -247,17 +247,17 @@ fn apply_preset(app: State<App>, preset_id: String) -> Res<usize> {
     Ok(ok)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn delete_preset(app: State<App>, preset_id: String) -> Res<()> {
     app.core().presets.delete(&preset_id).map_err(err)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn preset_code(app: State<App>, preset_id: String) -> Res<String> {
     app.core().preset_code(&preset_id).map_err(err)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn import_code(app: State<App>, code: String) -> Res<Preset> {
     app.core().import_preset(&code).map_err(err)
 }
@@ -316,15 +316,63 @@ async fn get_thumbnails(app: State<'_, App>, ids: Vec<i64>) -> Res<std::collecti
     .map_err(err)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn open_backup_dir(app: State<App>) -> Res<()> {
     let dir = app.core().backup_dir().to_path_buf();
     let opener = if cfg!(windows) { "explorer" } else if cfg!(target_os = "macos") { "open" } else { "xdg-open" };
     std::process::Command::new(opener).arg(dir).spawn().map(|_| ()).map_err(err)
 }
 
+/// Wrap often stays open during a match. While its window is not the one in
+/// use, the web view is asked to give its memory back to the game.
+#[cfg(windows)]
+fn spare_memory(window: &tauri::Window, spare: bool) {
+    use webview2_com::Microsoft::Web::WebView2::Win32::{ICoreWebView2_19, COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW, COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_NORMAL};
+    use windows_core::Interface;
+    let level = if spare { COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW } else { COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_NORMAL };
+    let Some(page) = window.app_handle().get_webview_window(window.label()) else { return };
+    let _ = page.with_webview(move |view| unsafe {
+        // Older web views do not have it: nothing happens then.
+        if let Ok(view) = view.controller().CoreWebView2().and_then(|v| v.cast::<ICoreWebView2_19>()) {
+            let _ = view.SetMemoryUsageTargetLevel(level);
+        }
+    });
+}
+
+/// The page can die on its own (a fault of the web view, seen once in testing)
+/// and would leave a dead window: open it again. Nothing is lost, everything
+/// that matters is on this side.
+#[cfg(windows)]
+fn revive_page(app: &tauri::App) {
+    use webview2_com::{Microsoft::Web::WebView2::Win32::*, ProcessFailedEventHandler};
+    let Some(page) = app.get_webview_window("main") else { return };
+    let _ = page.with_webview(|view| unsafe {
+        let Ok(view) = view.controller().CoreWebView2() else { return };
+        let handler = ProcessFailedEventHandler::create(Box::new(|view, args| {
+            let (Some(view), Some(args)) = (view, args) else { return Ok(()) };
+            let mut kind = COREWEBVIEW2_PROCESS_FAILED_KIND::default();
+            args.ProcessFailedKind(&mut kind)?;
+            if kind == COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_EXITED {
+                view.Reload()?;
+            }
+            Ok(())
+        }));
+        let _ = view.add_ProcessFailed(&handler, &mut 0);
+    });
+}
+
+#[cfg(not(windows))]
+fn spare_memory(_: &tauri::Window, _: bool) {}
+#[cfg(not(windows))]
+fn revive_page(_: &tauri::App) {}
+
 fn main() {
     tauri::Builder::default()
+        .on_window_event(|window, event| {
+            if let tauri::WindowEvent::Focused(used) = event {
+                spare_memory(window, !used);
+            }
+        })
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .setup(|app| {
@@ -336,6 +384,7 @@ fn main() {
             let sys = System::new().map_err(|e| format!("process list: {e}"))?;
             app.manage(update::Notice::default());
             app.manage(App { core: Mutex::new(core), sys: Mutex::new(sys), skin: Mutex::default(), decal: Mutex::default() });
+            revive_page(app);
             update::start(app.handle().clone());
             Ok(())
         })

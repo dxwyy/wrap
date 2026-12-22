@@ -383,7 +383,6 @@ button, select, input { font: inherit; color: inherit; }
 .card.sel-owned { border-color: var(--text); box-shadow: 0 0 0 1px var(--text); }
 .card.sel-target { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
 .card.dim { opacity: .3; pointer-events: none; }
-.sentinel { height: 40px; }
 
 .thumb img, .thumb-mini img { width: 100%; height: 100%; object-fit: contain; animation: imgIn .5s var(--soft) both; -webkit-user-drag: none; }
 .thumb img { position: absolute; inset: 0; padding: 7%; filter: drop-shadow(0 6px 12px rgba(0, 0, 0, .45)); }

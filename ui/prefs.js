@@ -3,7 +3,10 @@
 window.prefs = (() => {
   const KEY = 'wrap-prefs';
   const values = { theme: 'dark', accent: 'blue', size: 'medium', calm: false, painted: true, sameCar: true, favourites: [] };
-  try { Object.assign(values, JSON.parse(localStorage.getItem(KEY))); } catch { /* unreadable: keep the defaults */ }
+  try {
+    const saved = JSON.parse(localStorage.getItem(KEY));
+    for (const k in saved) if (saved[k]?.constructor === values[k]?.constructor) values[k] = saved[k];
+  } catch { /* unreadable: keep the defaults */ }
 
   const systemLight = matchMedia('(prefers-color-scheme: light)');
   function apply() {

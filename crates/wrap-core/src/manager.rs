@@ -14,7 +14,7 @@ use crate::upk::edit::copy_objects;
 use crate::upk::package::Package;
 use crate::upk::swap;
 use crate::paint::Paint;
-use crate::{now_ms, sha256_hex, title, write_atomic, Error, Item, Result};
+use crate::{load_saved, now_ms, save_json, sha256_hex, title, write_atomic, Error, Item, Result};
 use serde::{Deserialize, Serialize};
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
@@ -173,11 +173,7 @@ impl Manager {
     pub fn open(data_dir: impl Into<PathBuf>, items: Vec<Item>, keys: KeyRing) -> Result<Self> {
         let data_dir = data_dir.into();
         std::fs::create_dir_all(&data_dir)?;
-        let state: State = match std::fs::read(data_dir.join("state.json")) {
-            Ok(b) => serde_json::from_slice(&b).map_err(|e| Error::msg(format!("state.json: {e}")))?,
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => State::default(),
-            Err(e) => return Err(e.into()),
-        };
+        let state: State = load_saved(&data_dir.join("state.json")).unwrap_or_default();
         let by_id = items.iter().enumerate().map(|(i, it)| (it.id, i)).collect();
         let game = state.game.as_ref().and_then(|g| GameDir::open(&g.path).ok());
         let mut m = Self {
@@ -222,8 +218,7 @@ impl Manager {
     }
 
     fn save(&self) -> Result<()> {
-        let json = serde_json::to_vec_pretty(&self.state).map_err(|e| Error::msg(e.to_string()))?;
-        write_atomic(&self.data_dir.join("state.json"), &json)
+        save_json(&self.data_dir.join("state.json"), &self.state)
     }
 
     fn game(&self) -> Result<&GameDir> {
@@ -267,8 +262,8 @@ impl Manager {
 
     fn file_state(&self, rec: &SwapRecord) -> SwapState {
         let Ok(game) = self.game() else { return SwapState::Overwritten };
-        let Ok(bytes) = game.read_file(&rec.file) else { return SwapState::Overwritten };
-        self.state_for(rec, &sha256_hex(&bytes))
+        let Ok(hash) = game.hash_file(&rec.file) else { return SwapState::Overwritten };
+        self.state_for(rec, &hash)
     }
 
     /// Same, but reads a file again only when its date or size changed:
@@ -283,8 +278,7 @@ impl Manager {
                 return self.state_for(rec, hash);
             }
         }
-        let Ok(bytes) = game.read_file(&rec.file) else { return SwapState::Overwritten };
-        let hash = sha256_hex(&bytes);
+        let Ok(hash) = game.hash_file(&rec.file) else { return SwapState::Overwritten };
         let state = self.state_for(rec, &hash);
         self.hashes.borrow_mut().insert(rec.file.clone(), (date, size, hash));
         state
@@ -659,7 +653,7 @@ impl Manager {
                 Some(_) => self.backups.original(&file)?,
                 None => game.read_file(&file)?,
             };
-            if let Some(out) = title::retitle_package(&original, &file, &self.keys, &title)? {
+            if let Some(out) = title::retitle_package(original, &file, &self.keys, &title)? {
                 let out = self.keep_gauge(&game, &file, out)?;
                 built.push((file, out));
             }
@@ -811,7 +805,7 @@ impl Manager {
             if self.state.swaps.iter().any(|r| r.file == name) {
                 continue;
             }
-            let same = game.read_file(&name).ok().map(|b| sha256_hex(&b)) == self.backups.entry(&name).map(|e| e.sha256.clone());
+            let same = game.hash_file(&name).ok() == self.backups.entry(&name).map(|e| e.sha256.clone());
             if same {
                 self.backups.forget(&name)?;
             }

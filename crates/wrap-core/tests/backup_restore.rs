@@ -243,3 +243,53 @@ fn paint_on_an_item_without_colours_writes_nothing() {
     assert!(left.is_empty(), "no backup left behind");
     assert!(m.status(false).swaps.is_empty());
 }
+
+#[test]
+fn damaged_save_files_never_stop_wrap_nor_lose_the_original() {
+    for file in ["state.json", "presets.json", "backups/manifest.json"] {
+        for damage in [&b""[..], &[0; 40], b"{\"swaps\": 12}"] {
+            let g = FakeGame::new();
+            let original = g.read("Body_Octane_SF.upk");
+            {
+                let mut m = manager(&g);
+                m.apply_swap(1, 2, false).unwrap();
+                m.save_preset("Mine").unwrap();
+            }
+            fs::write(g.data.join(file), damage).unwrap();
+            let mut m = Manager::open(&g.data, items(), keyring()).unwrap();
+            assert_eq!((m.status(false).swaps.len(), m.presets.list().len()), (1, 1), "{file}");
+            m.restore_all(false).unwrap();
+            assert_eq!(g.read("Body_Octane_SF.upk"), original, "{file}");
+        }
+    }
+}
+
+#[test]
+fn a_lost_backup_list_is_made_again_from_the_backups() {
+    let g = FakeGame::new();
+    let original = g.read("Body_Octane_SF.upk");
+    manager(&g).apply_swap(1, 2, false).unwrap();
+    for list in ["manifest.json", "manifest.copy.json"] {
+        fs::remove_file(g.data.join("backups").join(list)).unwrap();
+    }
+    let mut m = Manager::open(&g.data, items(), keyring()).unwrap();
+    m.restore_all(false).unwrap();
+    assert_eq!(g.read("Body_Octane_SF.upk"), original);
+}
+
+/// A damaged game file is refused: it neither stops Wrap nor asks for more
+/// memory than a package can need.
+#[test]
+fn damaged_packages_are_refused() {
+    use wrap_core::upk::{edit::EditPackage, package::Package};
+    let good = fake_package(&["None", "Body_Octane", "Core"], &KEY_OCTANE, b"body");
+    for at in 0..good.len() {
+        for value in [0, 0x7f, 0x80, 0xff] {
+            let mut bad = good.clone();
+            bad[at] = value;
+            let _ = EditPackage::open(&bad, &[KEY_OCTANE]).map(|p| p.write());
+            let _ = Package::open(&bad, "Body_Octane_SF.upk", &keyring());
+        }
+        let _ = EditPackage::open(&good[..at], &[KEY_OCTANE]);
+    }
+}

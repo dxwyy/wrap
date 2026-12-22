@@ -394,13 +394,14 @@ fn retitle_movie(movie: &[u8], title: &Title) -> Result<Option<Vec<u8>>> {
 
 /// Makes the movies of a package show `title` wherever they would show the
 /// owned one. `None` when the package shows no title.
-pub fn retitle_package(file: &[u8], package: &str, keys: &KeyRing, title: &Title) -> Result<Option<Vec<u8>>> {
+pub fn retitle_package(file: Vec<u8>, package: &str, keys: &KeyRing, title: &Title) -> Result<Option<Vec<u8>>> {
     let first = keys.for_package(&file_stem(package));
     let mut pkg = first
-        .and_then(|k| EditPackage::open(file, &[k]).ok())
+        .and_then(|k| EditPackage::open(&file, &[k]).ok())
         .map(Ok)
-        .unwrap_or_else(|| EditPackage::open(file, &keys.all))
+        .unwrap_or_else(|| EditPackage::open(&file, &keys.all))
         .map_err(|e| Error::msg(format!("{package}: {e}")))?;
+    drop(file);
     let names = Package { names: pkg.names.iter().map(|n| n.text.clone()).collect(), imports: vec![], exports: vec![] };
     let mut changed = false;
     for i in 0..pkg.exports.len() {
@@ -418,13 +419,14 @@ pub fn retitle_package(file: &[u8], package: &str, keys: &KeyRing, title: &Title
         new.extend_from_slice(&(movie.len() as i32).to_le_bytes());
         new.extend_from_slice(&movie);
         new.extend_from_slice(&d[p.at + p.size..]);
-        pkg.exports[i].data = new;
+        pkg.exports[i].data = new.into();
         changed = true;
     }
     if !changed {
         return Ok(None);
     }
     let out = pkg.write().map_err(|e| Error::msg(e.to_string()))?;
+    drop(pkg);
     Package::open(&out, package, keys)?;
     Ok(Some(out))
 }

@@ -3,7 +3,7 @@ resolver = "2"
 members = ["crates/wrap-core", "src-tauri"]
 
 [workspace.package]
-version = "0.5.2"
+version = "0.5.3"
 edition = "2021"
 license = "GPL-3.0-only"
 
@@ -13,3 +13,11 @@ lto = true
 opt-level = "s"
 panic = "abort"
 strip = true
+
+# Speed where the time goes: packing, hashing and encrypting game files.
+[profile.release.package]
+miniz_oxide.opt-level = 3
+sha2.opt-level = 3
+aes.opt-level = 3
+png.opt-level = 3
+fdeflate.opt-level = 3

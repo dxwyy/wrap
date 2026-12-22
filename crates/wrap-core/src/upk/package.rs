@@ -10,8 +10,10 @@
 use super::crypto::{self, KeyRing};
 use super::{compression, file_stem, parser};
 use crate::{Error, Result};
+use std::ops::{Deref, Range};
+use std::sync::Arc;
 
-const MAX_UNPACKED: usize = 256 * 1024 * 1024;
+pub(super) const MAX_UNPACKED: usize = 256 * 1024 * 1024;
 
 fn bad(msg: &str) -> Error {
     Error::msg(format!("package: {msg}"))
@@ -25,6 +27,61 @@ fn i64_at(d: &[u8], o: usize) -> Result<i64> {
     d.get(o..o + 8).map(|b| i64::from_le_bytes(b.try_into().unwrap())).ok_or_else(|| bad("truncated"))
 }
 
+/// An object's bytes. All the objects of a package share the one copy of the
+/// unpacked file; an object gets its own only once it is changed. The biggest
+/// packages unpack to more than 100 MB: a second copy would show.
+#[derive(Clone, Debug)]
+pub enum Data {
+    Shared(Arc<Vec<u8>>, Range<usize>),
+    Own(Vec<u8>),
+}
+
+impl Data {
+    /// `None` when the range is not in the file.
+    pub(super) fn shared(file: &Arc<Vec<u8>>, range: Range<usize>) -> Option<Data> {
+        file.get(range.clone())?;
+        Some(Data::Shared(file.clone(), range))
+    }
+
+    pub fn to_mut(&mut self) -> &mut Vec<u8> {
+        if let Data::Shared(..) = self {
+            *self = Data::Own(self.to_vec());
+        }
+        match self {
+            Data::Own(v) => v,
+            Data::Shared(..) => unreachable!(),
+        }
+    }
+}
+
+impl Deref for Data {
+    type Target = [u8];
+    fn deref(&self) -> &[u8] {
+        match self {
+            Data::Shared(file, range) => &file[range.clone()],
+            Data::Own(v) => v,
+        }
+    }
+}
+
+impl From<Vec<u8>> for Data {
+    fn from(v: Vec<u8>) -> Data {
+        Data::Own(v)
+    }
+}
+
+impl Default for Data {
+    fn default() -> Data {
+        Data::Own(Vec::new())
+    }
+}
+
+impl PartialEq for Data {
+    fn eq(&self, other: &Data) -> bool {
+        **self == **other
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct Import {
     pub class_name: i32,
@@ -36,7 +93,7 @@ pub struct Export {
     pub class: i32,
     pub name: i32,
     pub serial_offset: usize,
-    pub data: Vec<u8>,
+    pub data: Data,
 }
 
 pub struct Package {
@@ -99,8 +156,11 @@ impl Package {
             data.get_mut(at..at + raw.len()).ok_or_else(|| bad("chunk past the end"))?.copy_from_slice(&raw);
         }
 
+        let data = Arc::new(data);
         let mut o = no;
-        let mut names = Vec::with_capacity(summary.name_count as usize);
+        // Counts come from the file: room for what the data can really hold.
+        let room = |count: i32, entry: usize| (count as usize).min(data.len() / entry);
+        let mut names = Vec::with_capacity(room(summary.name_count, 12));
         for _ in 0..summary.name_count {
             let (text, next) = read_name(&data, o)?;
             names.push(text);
@@ -109,7 +169,7 @@ impl Package {
         if o != summary.import_offset as usize {
             return Err(bad("tables in an unexpected order"));
         }
-        let mut imports = Vec::with_capacity(summary.import_count as usize);
+        let mut imports = Vec::with_capacity(room(summary.import_count, 28));
         for _ in 0..summary.import_count {
             imports.push(Import { class_name: i32_at(&data, o + 8)?, name: i32_at(&data, o + 20)? });
             o += 28;
@@ -117,7 +177,7 @@ impl Package {
         if o != summary.export_offset as usize {
             return Err(bad("tables in an unexpected order"));
         }
-        let mut exports = Vec::with_capacity(summary.export_count as usize);
+        let mut exports = Vec::with_capacity(room(summary.export_count, 72));
         for _ in 0..summary.export_count {
             let class = i32_at(&data, o)?;
             let name = i32_at(&data, o + 12)?;
@@ -128,7 +188,7 @@ impl Package {
                 return Err(bad("export table not recognized"));
             }
             o += 72 + 4 * net_count as usize;
-            let body = data.get(off..off + size).ok_or_else(|| bad("export outside the package"))?.to_vec();
+            let body = Data::shared(&data, off..off.saturating_add(size)).ok_or_else(|| bad("export outside the package"))?;
             exports.push(Export { class, name, serial_offset: off, data: body });
         }
         Ok(Package { names, imports, exports })

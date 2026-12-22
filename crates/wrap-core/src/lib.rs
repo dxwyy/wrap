@@ -55,7 +55,7 @@ impl fmt::Display for Error {
             Error::OutsideGameDir(m) => write!(f, "écriture refusée hors du dossier du jeu : {m}"),
             Error::GameRunning => f.write_str("Le jeu est lancé. Ferme-le avant de modifier des fichiers."),
             Error::NoGameDir => f.write_str("Aucun dossier de jeu sélectionné."),
-            Error::BackupCorrupt(m) => write!(f, "sauvegarde altérée, restauration annulée : {m}"),
+            Error::BackupCorrupt(m) => write!(f, "La sauvegarde de {m} est abîmée, Wrap ne la remet pas dans le jeu. Vérifie les fichiers du jeu dans Epic ou Steam, puis utilise « Oublier ces swaps »."),
         }
     }
 }
@@ -80,11 +80,43 @@ pub fn sha256_hex(data: &[u8]) -> String {
     Sha256::digest(data).iter().map(|b| format!("{b:02x}")).collect()
 }
 
+/// Same, without loading the file: some weigh 50 MB.
+pub(crate) fn sha256_file(path: &Path) -> std::io::Result<String> {
+    let mut hash = Sha256::new();
+    std::io::copy(&mut std::fs::File::open(path)?, &mut hash)?;
+    Ok(hash.finalize().iter().map(|b| format!("{b:02x}")).collect())
+}
+
 pub fn now_ms() -> u64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0)
 }
 
 /// Writes a file in Wrap's own data folder atomically.
+/// Reads one of Wrap's own files, or its spare copy when the file is damaged
+/// or missing; `None` when there is nothing usable. Whatever
+/// the disk did, Wrap must start.
+pub(crate) fn load_saved<T: serde::de::DeserializeOwned>(path: &Path) -> Option<T> {
+    let read = |p: &Path| serde_json::from_slice(&std::fs::read(p).ok()?).ok();
+    if let Some(v) = read(path) {
+        return Some(v);
+    }
+    if path.exists() {
+        let _ = std::fs::rename(path, path.with_extension("damaged.json"));
+    }
+    read(&path.with_extension("copy.json"))
+}
+
+/// Writes one of Wrap's own files, twice: see [`load_saved`].
+pub(crate) fn save_json(path: &Path, value: &impl Serialize) -> Result<()> {
+    let json = serde_json::to_vec_pretty(value).map_err(|e| Error::msg(e.to_string()))?;
+    if path.is_dir() {
+        std::fs::remove_dir(path)?; // seen in no known case, but it would block every save
+    }
+    write_atomic(path, &json)?;
+    let _ = write_atomic(&path.with_extension("copy.json"), &json); // the file itself is safe
+    Ok(())
+}
+
 pub(crate) fn write_atomic(path: &Path, data: &[u8]) -> Result<()> {
     use std::io::Write;
     if let Some(dir) = path.parent() {
@@ -106,6 +138,7 @@ pub struct Item {
     #[serde(rename = "ID")]
     pub id: i64,
     pub product: String,
+    #[serde(skip_serializing)] // like the next ones: the page has no use for it
     pub slot: String,
     pub category: String,
     #[serde(default)]
@@ -113,13 +146,13 @@ pub struct Item {
     #[serde(default)]
     pub paintable: Option<bool>,
     pub asset_package: String,
-    #[serde(default)]
+    #[serde(default, skip_serializing)]
     pub asset_path: String,
-    #[serde(default)]
+    #[serde(default, skip_serializing)]
     pub object_name: Option<String>,
-    #[serde(default)]
+    #[serde(default, skip_serializing)]
     pub object_class: Option<String>,
-    #[serde(default)]
+    #[serde(default, skip_serializing)]
     pub is_multi_asset_package: Option<bool>,
     #[serde(default)]
     pub compatible_body_id: Option<i64>,

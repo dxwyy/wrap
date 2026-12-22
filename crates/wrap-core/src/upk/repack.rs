@@ -74,7 +74,7 @@ impl Unpacked {
         for (k, c) in self.chunks.iter().enumerate() {
             let u = c.uncompressed_offset as usize;
             let raw = &self.data[u..u + c.uncompressed_size as usize];
-            let z = compression::compress_chunk(raw).map_err(|e| bad(&e.to_string()))?;
+            let z = compression::compress_chunk(&[raw]).map_err(|e| bad(&e.to_string()))?;
             let entry = self.table_off + 4 + k * self.stride;
             plain[entry + 12..entry + 20].copy_from_slice(&(at as i64).to_le_bytes());
             plain[entry + 20..entry + 24].copy_from_slice(&(z.len() as i32).to_le_bytes());

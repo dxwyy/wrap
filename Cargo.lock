@@ -4573,7 +4573,7 @@ checksum = "1ebf944e87a7c253233ad6766e082e3cd714b5d03812acc24c318f549614536e"
 
 [[package]]
 name = "wrap"
-version = "0.5.2"
+version = "0.5.3"
 dependencies = [
  "serde",
  "serde_json",
@@ -4582,12 +4582,14 @@ dependencies = [
  "tauri-build",
  "tauri-plugin-dialog",
  "tauri-plugin-updater",
+ "webview2-com",
+ "windows-core",
  "wrap-core",
 ]
 
 [[package]]
 name = "wrap-core"
-version = "0.5.2"
+version = "0.5.3"
 dependencies = [
  "aes",
  "base64 0.22.1",

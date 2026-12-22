@@ -7,7 +7,7 @@
 //! anything back, then checks the restored file in the game too.
 
 use crate::guard::GameDir;
-use crate::{now_ms, sha256_hex, write_atomic, Error, Result};
+use crate::{load_saved, now_ms, save_json, sha256_file, sha256_hex, write_atomic, Error, Result};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::fs;
@@ -46,12 +46,21 @@ impl BackupStore {
     pub fn open(dir: impl Into<PathBuf>) -> Result<Self> {
         let dir = dir.into();
         fs::create_dir_all(&dir)?;
-        let entries = match fs::read(dir.join("manifest.json")) {
-            Ok(b) => serde_json::from_slice(&b).map_err(|e| Error::msg(format!("backup manifest: {e}")))?,
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => BTreeMap::new(),
-            Err(e) => return Err(e.into()),
-        };
+        let entries = load_saved(&dir.join("manifest.json")).unwrap_or_else(|| Self::rebuild(&dir));
         Ok(Self { dir, entries })
+    }
+
+    /// Without its list, a folder of backups still holds the originals.
+    fn rebuild(dir: &Path) -> BTreeMap<String, BackupEntry> {
+        let names = fs::read_dir(dir).into_iter().flatten().flatten().filter_map(|e| e.file_name().into_string().ok());
+        names
+            .filter(|n| check_name(n).is_ok())
+            .filter_map(|n| {
+                let path = dir.join(&n);
+                let size = fs::metadata(&path).ok().map(|m| m.len()).filter(|&s| s > 0)?;
+                Some((n, BackupEntry { sha256: sha256_file(&path).ok()?, size, created_at: now_ms() }))
+            })
+            .collect()
     }
 
     pub fn dir(&self) -> &Path {
@@ -67,8 +76,7 @@ impl BackupStore {
     }
 
     fn save(&self) -> Result<()> {
-        let json = serde_json::to_vec_pretty(&self.entries).map_err(|e| Error::msg(e.to_string()))?;
-        write_atomic(&self.dir.join("manifest.json"), &json)
+        save_json(&self.dir.join("manifest.json"), &self.entries)
     }
 
     fn path(&self, name: &str) -> Result<PathBuf> {
@@ -80,20 +88,27 @@ impl BackupStore {
     /// An existing backup is never overwritten: it holds the true original.
     pub fn ensure(&mut self, game: &GameDir, name: &str) -> Result<BackupEntry> {
         if let Some(e) = self.entries.get(name) {
-            self.original(name)?; // verifies the hash
+            self.verify(name, e)?;
             return Ok(e.clone());
         }
         let data = game.read_file(name)?;
         let entry = BackupEntry { sha256: sha256_hex(&data), size: data.len() as u64, created_at: now_ms() };
         let path = self.path(name)?;
         write_atomic(&path, &data)?;
-        if sha256_hex(&fs::read(&path)?) != entry.sha256 {
+        if sha256_file(&path)? != entry.sha256 {
             let _ = fs::remove_file(&path);
             return Err(Error::BackupCorrupt(format!("{name}: copy does not match the original")));
         }
         self.entries.insert(name.to_string(), entry.clone());
         self.save()?;
         Ok(entry)
+    }
+
+    fn verify(&self, name: &str, entry: &BackupEntry) -> Result<()> {
+        if sha256_file(&self.path(name)?)? != entry.sha256 {
+            return Err(Error::BackupCorrupt(name.to_string()));
+        }
+        Ok(())
     }
 
     /// Original bytes of `name`, checked against the recorded SHA-256.
@@ -110,7 +125,8 @@ impl BackupStore {
     pub fn restore(&mut self, game: &GameDir, name: &str) -> Result<()> {
         let data = self.original(name)?;
         game.write_file(name, &data)?;
-        if sha256_hex(&game.read_file(name)?) != self.entries[name].sha256 {
+        drop(data);
+        if game.hash_file(name)? != self.entries[name].sha256 {
             return Err(Error::msg(format!("{name}: restored file does not match its backup")));
         }
         self.forget(name)

@@ -39,7 +39,6 @@ const RARITY = {
 };
 const rarity = (q) => RARITY[q] || { label: q || '—', color: '#9ca3af' };
 
-const PAGE = 96;
 
 // ----------------------------------------------------------------- state --
 const state = {
@@ -60,11 +59,10 @@ const state = {
   paints: [],
   active: 'owned',
   results: [],
-  rendered: 0,
   favOnly: false,
   ball: null, // { mesh, picture } read from the game
   ballPick: null, // picture chosen, not applied yet
-  cars: {}, // shape of each car, by id
+  car: null, // { id, mesh } of the last car shown
   decalPick: null, // same as ballPick, for a decal
 };
 
@@ -106,6 +104,8 @@ function wantThumbs(ids) {
 }
 
 async function flushThumbs() {
+  // Cards already scrolled away can wait until they come back.
+  for (const id of thumbQueue) if (!$(`[data-thumb="${id}"]`)) thumbQueue.delete(id);
   const ids = [...thumbQueue].slice(0, 48);
   if (!ids.length) return;
   ids.forEach((id) => { thumbQueue.delete(id); thumbs.set(id, null); });
@@ -218,7 +218,6 @@ function computeResults() {
   if (!picking) state.results = search(tokens).map((it) => ({ it, paint: null }));
   else if (colours.length) state.results = [...versionsOf(search(tokens.filter((t) => !isColour(t))), colours), ...versionsOf(search(tokens))];
   else state.results = versionsOf(search(tokens));
-  state.rendered = 0;
 }
 
 // ---------------------------------------------------------------- toasts --
@@ -227,12 +226,14 @@ function toast(msg, kind = 'ok') {
   el.className = `toast ${kind}`;
   el.innerHTML = `${ico(kind === 'ok' ? 'check' : 'alert')}<div>${esc(msg)}</div>`;
   $('#toasts').append(el);
+  while ($('#toasts').children.length > 4) $('#toasts').firstChild.remove();
   setTimeout(() => { el.classList.add('out'); setTimeout(() => el.remove(), 300); }, kind === 'ok' ? 3200 : 5200);
 }
 
 function modal({ title, text, input, value = '', max = 60, confirm = 'Confirmer', danger = false }) {
   return new Promise((resolve) => {
     const root = $('#modal-root');
+    root.querySelector('[data-a="cancel"]')?.click(); // one question at a time
     root.innerHTML = `
       <div class="modal-bg"><div class="modal" role="dialog" aria-modal="true">
         <h3>${esc(title)}</h3>${text ? `<p>${esc(text)}</p>` : ''}
@@ -458,7 +459,9 @@ function setTitle(title, sub) {
   $('#view-sub').textContent = sub;
 }
 
+let listed = '';
 function renderCatalog() {
+  const at = $('#view').scrollTop;
   const cat = CAT[state.category];
   const picking = state.active === 'target' && state.owned;
   setTitle(cat.label, picking && state.owned.Category === 'body'
@@ -489,15 +492,18 @@ function renderCatalog() {
       <span class="spacer"></span>
       <span class="result-count" id="result-count"></span>
     </div>
-    <div class="grid" id="grid"></div>
-    <div class="sentinel" id="sentinel"></div>`;
+    <div class="grid" id="grid"></div>`;
   countTo($('#result-count'), state.results.length, (n) => plural(n, 'item', 'items'));
   if (!state.results.length) {
     $('#grid').outerHTML = `<div class="empty">${ico('search')}${state.favOnly && !state.query ? '<h3>Pas encore de favori ici</h3><div>Clique sur l’étoile d’un item pour le retrouver ici.</div>' : '<h3>Aucun item ne correspond</h3><div>Essaie un autre mot ou une autre catégorie.</div>'}</div>`;
     return;
   }
-  appendCards();
-  observeSentinel();
+  layGrid();
+  // The same list drawn again stays where it was; another one starts at its top.
+  const list = JSON.stringify([state.category, state.active, state.owned?.ID, state.query, state.rarity, state.colour, state.favOnly, state.sameCar]);
+  view.scrollTop = list === listed ? at : 0;
+  listed = list;
+  fillGrid();
 }
 
 function cardHtml({ it, paint }) {
@@ -526,31 +532,57 @@ function toggleFav(star) {
   if (state.favOnly) glide(renderView);
 }
 
-function appendCards() {
-  const grid = $('#grid');
-  if (!grid) return;
-  const next = state.results.slice(state.rendered, state.rendered + PAGE);
-  if (!next.length) return;
+// Only the rows near the screen exist: scrolling through thousands of items
+// takes no more memory than looking at fifty. Empty space stands for the rest.
+const NEAR = 3; // rows kept ready above and below
+let shown = { from: 0, to: 0, cols: 1, row: 1 };
+
+function cardsFor(from, to) {
   const tmp = document.createElement('div');
-  tmp.innerHTML = next.map((it, k) => cardHtml(it, state.rendered + k)).join('');
+  tmp.innerHTML = state.results.slice(from, to).map(cardHtml).join('');
   applyVars(tmp);
-  grid.append(...tmp.children);
-  state.rendered += next.length;
-  wantThumbs([...new Set(next.map((x) => x.it.ID))]);
+  wantThumbs(state.results.slice(from, to).map((x) => x.it.ID));
+  return [...tmp.children];
 }
 
-let io;
-function observeSentinel() {
-  io?.disconnect();
-  const sentinel = $('#sentinel');
-  io = new IntersectionObserver((entries) => {
-    if (!entries.some((e) => e.isIntersecting) || state.rendered >= state.results.length) return;
-    appendCards();
-    // Small tiles on a big screen: one page may not push the sentinel away.
-    io.unobserve(sentinel); io.observe(sentinel);
-  }, { root: $('#view'), rootMargin: '600px' });
-  io.observe(sentinel);
+/** Starts the grid again, for its present width. */
+function layGrid() {
+  const grid = $('#grid');
+  if (!grid) return;
+  grid.style.cssText = '';
+  grid.replaceChildren(...cardsFor(0, 24));
+  const { gridTemplateColumns, rowGap } = getComputedStyle(grid);
+  const height = Math.max(...[...grid.children].map((c) => c.offsetHeight));
+  grid.style.gridAutoRows = `${height}px`;
+  shown = { from: 0, to: grid.children.length, cols: gridTemplateColumns.split(' ').length, row: height + parseFloat(rowGap), width: grid.clientWidth };
+  fillGrid();
 }
+
+function fillGrid() {
+  const grid = $('#grid');
+  if (!grid) return;
+  const { cols, row } = shown;
+  const view = $('#view');
+  const top = view.getBoundingClientRect().top - grid.getBoundingClientRect().top;
+  const total = state.results.length, rows = Math.ceil(total / cols);
+  const first = Math.max(0, Math.min(rows - 1, Math.floor(top / row) - NEAR));
+  const last = Math.max(first + 1, Math.min(rows, Math.ceil((top + view.clientHeight) / row) + NEAR));
+  const from = first * cols, to = Math.min(total, last * cols);
+  if (from >= shown.to || to <= shown.from) grid.replaceChildren(...cardsFor(from, to));
+  else {
+    for (let i = shown.from; i < from; i++) grid.firstChild.remove();
+    for (let i = shown.to; i > to; i--) grid.lastChild.remove();
+    if (from < shown.from) grid.prepend(...cardsFor(from, shown.from));
+    if (to > shown.to) grid.append(...cardsFor(shown.to, to));
+  }
+  shown.from = from; shown.to = to;
+  grid.style.paddingTop = `${first * row}px`;
+  grid.style.paddingBottom = `${(rows - last) * row}px`;
+}
+
+let filling = 0;
+$('#view').addEventListener('scroll', () => { filling ||= requestAnimationFrame(() => { filling = 0; fillGrid(); }); }, { passive: true });
+new ResizeObserver(() => { const grid = $('#grid'); if (grid && grid.clientWidth !== shown.width) layGrid(); else fillGrid(); }).observe($('#view'));
 
 function renderSwaps() {
   const { swaps, changedFiles } = state.status;
@@ -683,8 +715,9 @@ async function previewCar() {
   const stage = $('#car-stage');
   if (!pick || !stage) return;
   try {
-    state.cars[pick.bodyId] ||= await api.carModel(pick.bodyId);
-    if (stage.isConnected) await showCar(stage, state.cars[pick.bodyId], pick.picture, calm());
+    // Only the last car is kept: each is thousands of points.
+    if (state.car?.id !== pick.bodyId) state.car = { id: pick.bodyId, mesh: await api.carModel(pick.bodyId) };
+    if (stage.isConnected) await showCar(stage, state.car.mesh, pick.picture, calm());
   } catch (e) { stage.textContent = String(e?.message || e); }
 }
 
@@ -1094,6 +1127,9 @@ function intro() {
   setTimeout(() => app.classList.remove('intro'), 1500);
 }
 
+// An action that fails outside `withLoading` says so too.
+addEventListener('unhandledrejection', (e) => { if (!(e.reason instanceof DOMException)) toast(String(e.reason?.message || e.reason), 'err'); });
+
 // ------------------------------------------------------------------ boot --
 async function boot() {
   hydrateIcons();
@@ -1114,11 +1150,15 @@ async function boot() {
   intro();
   if (isMock) demoFromUrl();
   // The game can be started or closed at any time; keep the lock state fresh.
-  setInterval(async () => {
-    const before = JSON.stringify([state.status.gameRunning, state.status.changedFiles]);
-    await refreshStatus();
-    if (before !== JSON.stringify([state.status.gameRunning, state.status.changedFiles])) renderComposer();
-  }, 3000);
+  // One look at a time, none while the window is minimised.
+  const watch = async () => {
+    const seen = () => JSON.stringify([state.status.gameRunning, state.status.changedFiles]);
+    const before = seen();
+    if (!document.hidden) await refreshStatus().catch(() => {});
+    if (before !== seen()) renderComposer();
+    setTimeout(watch, 3000);
+  };
+  setTimeout(watch, 3000);
 }
 
 // Browser preview only (never inside the app): ?view=swaps|presets and

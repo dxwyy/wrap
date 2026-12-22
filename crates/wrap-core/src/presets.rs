@@ -2,7 +2,7 @@
 //! Named sets of swaps, saved locally and shareable as JSON or as a code to
 //! paste in a message.
 
-use crate::{now_ms, write_atomic, Error, Result};
+use crate::{load_saved, now_ms, save_json, Error, Result};
 use base64::engine::{general_purpose::URL_SAFE_NO_PAD, Engine};
 use serde::{Deserialize, Serialize};
 use std::io::{Read, Write};
@@ -49,11 +49,7 @@ fn clean_name(name: &str) -> Result<String> {
 impl PresetStore {
     pub fn open(path: impl Into<PathBuf>) -> Result<Self> {
         let path = path.into();
-        let list = match std::fs::read(&path) {
-            Ok(b) => serde_json::from_slice(&b).map_err(|e| Error::msg(format!("presets.json: {e}")))?,
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => vec![],
-            Err(e) => return Err(e.into()),
-        };
+        let list = load_saved(&path).unwrap_or_default();
         Ok(Self { path, list })
     }
 
@@ -66,8 +62,7 @@ impl PresetStore {
     }
 
     fn save(&self) -> Result<()> {
-        let json = serde_json::to_vec_pretty(&self.list).map_err(|e| Error::msg(e.to_string()))?;
-        write_atomic(&self.path, &json)
+        save_json(&self.path, &self.list)
     }
 
     pub fn add(&mut self, name: &str, swaps: Vec<PresetSwap>) -> Result<Preset> {

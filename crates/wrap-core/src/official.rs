@@ -129,7 +129,7 @@ impl Doc {
     }
 
     fn data_mut(&mut self, i: usize) -> &mut Vec<u8> {
-        &mut self.pkg.exports[i].data
+        self.pkg.exports[i].data.to_mut()
     }
 
     fn find(&self, i: usize, path: &str) -> Option<Prop> {
@@ -379,7 +379,7 @@ impl Doc {
         let name = self.name(&format!("{}_Wrap", self.pkg.object_name(parent)));
         let mut e = self.pkg.exports[model].clone();
         e.name = [name, 0];
-        e.data = data;
+        e.data = data.into();
         self.pkg.add_export(e);
         Some(self.pkg.exports.len() as i32)
     }
@@ -599,6 +599,7 @@ pub fn detach_inventory_paint(file: &[u8], package: &str, keys: &KeyRing) -> Res
     if !pkg.exports.iter().any(|e| pkg.class_of(e) == "ProductAttribute_PaintSettings_TA") {
         return Ok(file.to_vec());
     }
+    drop(pkg);
     let mut doc = Doc::open(file, package, keys)?;
     let mut removed = 0;
     for a in 0..doc.pkg.exports.len() {
@@ -631,6 +632,7 @@ pub fn detach_inventory_paint(file: &[u8], package: &str, keys: &KeyRing) -> Res
         return Ok(file.to_vec());
     }
     let out = doc.pkg.write().map_err(|e| Error::msg(e.to_string()))?;
+    drop(doc);
     Package::open(&out, package, keys)?;
     Ok(out)
 }
@@ -733,6 +735,7 @@ pub fn paint_package(file: &[u8], package: &str, object: &str, keys: &KeyRing, s
         return Err(none());
     }
     let out = doc.pkg.write().map_err(|e| Error::msg(e.to_string()))?;
+    drop(doc);
     // Never hand back a package that does not read back.
     Package::open(&out, package, keys)?;
     Ok(out)

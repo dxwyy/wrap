@@ -5,8 +5,10 @@
 // Whole-package read and write, for edits that change an export's size.
 // `write` lays the tables out again with fresh offsets, chunks and encryption.
 
+use super::package::{Data, MAX_UNPACKED};
 use super::{compression, crypto, parser};
 use std::io;
+use std::sync::Arc;
 
 const CHUNK_TARGET: usize = 2 * 1024 * 1024;
 
@@ -54,13 +56,14 @@ pub struct Export {
     pub net_objects: Vec<i32>,
     pub guid: [u8; 16],
     pub package_flags: i32,
-    pub data: Vec<u8>,
+    pub data: Data,
     /// Bytes between this export's data and the next one's, kept as read.
-    gap: Vec<u8>,
+    gap: Data,
 }
 
 pub struct EditPackage {
     head: Vec<u8>,
+    file_len: usize,
     key: [u8; 32],
     stride: usize,
     /// Offset of NameCount in the summary; the next seven i32 follow it.
@@ -69,10 +72,10 @@ pub struct EditPackage {
     gens: i32,
     meta_pos: usize,
     garbage: Vec<u8>,
-    pre_data: Vec<u8>,
+    pre_data: Data,
     order: Vec<usize>,
     /// Bytes each export had in the file, to spot resized ones.
-    original: Vec<Vec<u8>>,
+    original: Vec<Data>,
     pub names: Vec<Name>,
     pub imports: Vec<Import>,
     pub exports: Vec<Export>,
@@ -97,8 +100,13 @@ impl EditPackage {
     /// Open a cooked package, trying each key until the chunk table decodes.
     pub fn open(file: &[u8], keys: &[[u8; 32]]) -> io::Result<EditPackage> {
         let (summary, meta) = parser::parse_prefix(file)?;
-        let no = summary.name_offset as usize;
-        let enc_size = (summary.total_header_size - meta.garbage_size - summary.name_offset) as usize;
+        // Every number below comes from the file, which may be damaged: none is
+        // used before it is checked.
+        let positive = |v: i32| usize::try_from(v).map_err(|_| bad("negative size in the package header"));
+        let no = positive(summary.name_offset)?;
+        let gsize = positive(meta.garbage_size)?;
+        let hsize = positive(summary.total_header_size)?;
+        let enc_size = hsize.checked_sub(gsize).and_then(|v| v.checked_sub(no)).filter(|&v| v > 0).ok_or_else(|| bad("empty header"))?;
         let enc_len = (enc_size + 15) & !15;
         let enc = file.get(no..no + enc_len).ok_or_else(|| bad("encrypted header out of range"))?;
         let key = crypto::find_valid_key(enc, summary.depends_offset, meta.compressed_chunks_offset, keys)
@@ -107,16 +115,26 @@ impl EditPackage {
         let plain = crypto::decrypt_ecb(&key, enc);
         let (stride, chunks) = parser::parse_chunks_with_stride(&plain, meta.compressed_chunks_offset)?;
 
-        let end = chunks.iter().map(|c| c.uncompressed_offset as usize + c.uncompressed_size as usize).max().unwrap_or(0);
-        let mut data = vec![0u8; end.max(no + plain.len())];
-        data[no..no + plain.len()].copy_from_slice(&plain);
+        let (mut end, mut spans_in) = (no + plain.len(), Vec::with_capacity(chunks.len()));
         for c in &chunks {
-            let start = c.compressed_offset as usize;
-            let payload = file.get(start..start + c.compressed_size as usize).ok_or_else(|| bad("chunk out of range"))?;
-            let raw = compression::decompress_chunk(payload)?;
-            let at = c.uncompressed_offset as usize;
-            data[at..at + raw.len()].copy_from_slice(&raw);
+            let [at, size, start, packed] = [c.uncompressed_offset, c.uncompressed_size as i64, c.compressed_offset, c.compressed_size as i64]
+                .map(|v| usize::try_from(v).ok().filter(|&v| v <= MAX_UNPACKED));
+            let (Some(at), Some(size), Some(start), Some(packed)) = (at, size, start, packed) else { return Err(bad("chunk out of range")) };
+            end = end.max(at + size);
+            spans_in.push((at, start, packed));
         }
+        if end > MAX_UNPACKED || gsize > file.len() {
+            return Err(bad("package too large"));
+        }
+        let mut data = vec![0u8; end];
+        data[no..no + plain.len()].copy_from_slice(&plain);
+        for (at, start, packed) in spans_in {
+            let payload = file.get(start..start + packed).ok_or_else(|| bad("chunk out of range"))?;
+            let raw = compression::decompress_chunk(payload)?;
+            data.get_mut(at..at + raw.len()).ok_or_else(|| bad("chunk past the end"))?.copy_from_slice(&raw);
+        }
+
+        let data = Arc::new(data);
 
         let folder_len = i32_at(file, 12)?;
         let folder = if folder_len >= 0 { folder_len as usize } else { (-(folder_len as i64)) as usize * 2 };
@@ -127,7 +145,9 @@ impl EditPackage {
         let meta_pos = meta.meta_file_offset;
 
         let mut o = no;
-        let mut names = Vec::with_capacity(summary.name_count as usize);
+        // Room for what the data can really hold, whatever the counts say.
+        let room = |count: i32, entry: usize| (count.max(0) as usize).min(data.len() / entry);
+        let mut names = Vec::with_capacity(room(summary.name_count, 12));
         for _ in 0..summary.name_count {
             let (text, next) = read_name(&data, o)?;
             names.push(Name { text, raw: data[o..next].to_vec() });
@@ -136,7 +156,7 @@ impl EditPackage {
         if o != summary.import_offset as usize {
             return Err(bad("package tables in an unexpected order"));
         }
-        let mut imports = Vec::with_capacity(summary.import_count as usize);
+        let mut imports = Vec::with_capacity(room(summary.import_count, 28));
         for _ in 0..summary.import_count {
             imports.push(Import {
                 class_package: [i32_at(&data, o)?, i32_at(&data, o + 4)?],
@@ -149,15 +169,15 @@ impl EditPackage {
         if o != summary.export_offset as usize {
             return Err(bad("package tables in an unexpected order"));
         }
-        let mut exports = Vec::with_capacity(summary.export_count as usize);
-        let mut spans = Vec::with_capacity(summary.export_count as usize);
+        let mut exports = Vec::with_capacity(room(summary.export_count, 72));
+        let mut spans = Vec::with_capacity(room(summary.export_count, 72));
         for _ in 0..summary.export_count {
             let class = i32_at(&data, o)?;
             let super_ = i32_at(&data, o + 4)?;
             let outer = i32_at(&data, o + 8)?;
             let name = [i32_at(&data, o + 12)?, i32_at(&data, o + 16)?];
             let archetype = i32_at(&data, o + 20)?;
-            let object_flags: [u8; 8] = data[o + 24..o + 32].try_into().unwrap();
+            let object_flags: [u8; 8] = data.get(o + 24..o + 32).ok_or_else(|| bad("truncated export table"))?.try_into().unwrap();
             let size = i32_at(&data, o + 32)?;
             let off = i64_at(&data, o + 36)?;
             let export_flags = i32_at(&data, o + 44)?;
@@ -165,7 +185,7 @@ impl EditPackage {
             if !(0..=1 << 20).contains(&net_count) {
                 return Err(bad("export table not recognized"));
             }
-            let mut net_objects = Vec::with_capacity(net_count as usize);
+            let mut net_objects = Vec::with_capacity(room(net_count, 4));
             for k in 0..net_count as usize {
                 net_objects.push(i32_at(&data, o + 52 + 4 * k)?);
             }
@@ -176,8 +196,8 @@ impl EditPackage {
             spans.push((size.max(0) as usize, off.max(0) as usize));
             exports.push(Export {
                 class, super_, outer, name, archetype, object_flags, export_flags, net_objects, guid, package_flags,
-                data: Vec::new(),
-                gap: Vec::new(),
+                data: Data::default(),
+                gap: Data::default(),
             });
         }
         let dep = summary.depends_offset as usize;
@@ -190,29 +210,29 @@ impl EditPackage {
         if first < dep || first > data.len() {
             return Err(bad("export data above the tables"));
         }
-        let pre_data = data[dep..first].to_vec();
+        let part = |range| Data::shared(&data, range).ok_or_else(|| bad("export outside the package"));
+        let pre_data = part(dep..first)?;
         for (k, &i) in order.iter().enumerate() {
             let (size, off) = spans[i];
-            if off + size > data.len() {
+            if off.checked_add(size).map_or(true, |end| end > data.len()) {
                 return Err(bad("export outside the package"));
             }
             let next = order.get(k + 1).map(|&j| spans[j].1).unwrap_or(data.len());
-            if next < off + size {
+            if next < off + size || next > data.len() {
                 return Err(bad("overlapping exports"));
             }
-            exports[i].data = data[off..off + size].to_vec();
-            exports[i].gap = data[off + size..next].to_vec();
+            exports[i].data = part(off..off + size)?;
+            exports[i].gap = part(off + size..next)?;
         }
 
         let enc_end = no + enc_len;
-        let hsize = summary.total_header_size as usize;
         let tail = file.get(enc_end..hsize).unwrap_or(&[]);
-        let gsize = meta.garbage_size.max(0) as usize;
         let mut garbage = vec![0u8; gsize.saturating_sub(tail.len())];
         garbage.extend_from_slice(tail);
 
         Ok(EditPackage {
             head: file[..no].to_vec(),
+            file_len: file.len(),
             key,
             stride,
             counts_pos,
@@ -242,7 +262,7 @@ impl EditPackage {
 
     /// Adds an object. Its reference is the new number of exports.
     pub fn add_export(&mut self, mut e: Export) {
-        e.gap = Vec::new();
+        e.gap = Data::default();
         self.exports.push(e);
     }
 
@@ -316,44 +336,44 @@ impl EditPackage {
             }
         }
         let mut placed = vec![(0i32, 0i64); self.exports.len()];
-        let mut body = Vec::new();
-        body.extend_from_slice(&self.pre_data);
+        // The body is never put together: only its pieces, and where each goes.
+        let mut pieces: Vec<(usize, &[u8])> = Vec::new();
+        let mut end = dep;
+        let mut push = |piece: &'_ [u8]| {
+            let at = end;
+            end += piece.len();
+            at
+        };
         let mut bounds = vec![dep, dep + self.pre_data.len()];
         // Exports that changed size go last; their old bytes stay as filler so
         // every other export keeps its place.
         let resized = |i: usize| self.original.get(i).is_some_and(|o| o.len() != self.exports[i].data.len());
         let kept: Vec<usize> = order.clone();
         order.sort_by_key(|&i| resized(i));
-        let mut filler: std::collections::HashMap<usize, Vec<u8>> = std::collections::HashMap::new();
+        let mut filler: std::collections::HashMap<Option<usize>, Vec<&[u8]>> = std::collections::HashMap::new();
         let mut last = None;
-        let mut head_fill = Vec::new();
         for &i in &kept {
             if resized(i) {
-                let mut f = self.original[i].clone();
-                f.extend_from_slice(&self.exports[i].gap);
-                match last {
-                    Some(l) => filler.entry(l).or_default().extend(f),
-                    None => head_fill.extend(f),
-                }
+                filler.entry(last).or_default().extend([&*self.original[i], &*self.exports[i].gap]);
             } else {
                 last = Some(i);
             }
         }
-        body.extend_from_slice(&head_fill);
+        let filler = |after: Option<usize>| filler.get(&after).into_iter().flatten().copied();
+        for piece in std::iter::once(&*self.pre_data).chain(filler(None)) {
+            pieces.push((push(piece), piece));
+        }
         for &i in &order {
             let e = &self.exports[i];
-            let at = dep + body.len();
+            let at = push(&e.data);
+            pieces.push((at, &e.data));
             placed[i] = (e.data.len() as i32, at as i64);
             bounds.push(at);
-            body.extend_from_slice(&e.data);
-            if !resized(i) {
-                body.extend_from_slice(&e.gap);
-            }
-            if let Some(f) = filler.get(&i) {
-                body.extend_from_slice(f);
+            let gap = Some(&*e.gap).filter(|_| !resized(i));
+            for piece in gap.into_iter().chain(filler(Some(i))) {
+                pieces.push((push(piece), piece));
             }
         }
-        let end = dep + body.len();
 
         let mut exp_buf = Vec::with_capacity(exp_size);
         for (i, e) in self.exports.iter().enumerate() {
@@ -385,11 +405,6 @@ impl EditPackage {
                 chunks.push((u, next - u));
             }
         }
-        let mut packed = Vec::with_capacity(chunks.len());
-        for &(u, s) in &chunks {
-            packed.push(compression::compress_chunk(&body[u - dep..u - dep + s])?);
-        }
-
         let ccinfo = dep - no;
         let plain_len = ccinfo + 4 + chunks.len() * self.stride;
         let enc_len = (plain_len + 15) & !15;
@@ -398,19 +413,29 @@ impl EditPackage {
             garbage.resize(enc_len - plain_len, 0);
         }
         let hsize = no + plain_len + garbage.len();
+        // Chunks go straight to the file; the header, known last, before them.
+        let mut out = Vec::with_capacity(self.file_len + (1 << 20));
+        out.resize(hsize, 0);
+        let mut packed = Vec::with_capacity(chunks.len());
+        for &(u, s) in &chunks {
+            let from = pieces.partition_point(|&(at, _)| at < u);
+            let to = pieces.partition_point(|&(at, _)| at < u + s);
+            let chunk = compression::compress_chunk(&pieces[from..to].iter().map(|p| p.1).collect::<Vec<_>>())?;
+            packed.push((out.len(), chunk.len()));
+            out.extend_from_slice(&chunk);
+        }
+
         let mut plain = vec![0u8; enc_len];
         plain[..names_buf.len()].copy_from_slice(&names_buf);
         plain[io_ - no..io_ - no + imp_buf.len()].copy_from_slice(&imp_buf);
         plain[eo - no..eo - no + exp_buf.len()].copy_from_slice(&exp_buf);
         put_i32(&mut plain, ccinfo, chunks.len() as i32);
-        let mut co = hsize;
         for (k, &(u, s)) in chunks.iter().enumerate() {
             let st = ccinfo + 4 + k * self.stride;
             put_i64(&mut plain, st, u as i64);
             put_i32(&mut plain, st + 8, s as i32);
-            put_i64(&mut plain, st + 12, co as i64);
-            put_i32(&mut plain, st + 20, packed[k].len() as i32);
-            co += packed[k].len();
+            put_i64(&mut plain, st + 12, packed[k].0 as i64);
+            put_i32(&mut plain, st + 20, packed[k].1 as i32);
         }
 
         let mut head = self.head.clone();
@@ -428,16 +453,11 @@ impl EditPackage {
         put_i32(&mut head, self.meta_pos + 4, ccinfo as i32);
 
         let enc = crypto::encrypt_ecb(&self.key, &plain);
-        let mut out = Vec::with_capacity(co);
-        out.extend_from_slice(&head);
-        out.extend_from_slice(&enc);
-        out.extend_from_slice(&garbage[enc_len - plain_len..]);
-        for p in &packed {
-            out.extend_from_slice(p);
-        }
-        if out.len() != co {
+        let header = [&head, &enc, &garbage[enc_len - plain_len..]].concat();
+        if header.len() != hsize {
             return Err(bad("written package has the wrong size"));
         }
+        out[..hsize].copy_from_slice(&header);
         Ok(out)
     }
 }

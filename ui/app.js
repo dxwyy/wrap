@@ -255,7 +255,7 @@ function modal({ title, text, input, value = '', max = 60, confirm = 'Confirmer'
       if (inp && !inp.value.trim()) { inp.focus(); return; }
       done(inp ? inp.value.trim() : true);
     };
-    const onKey = (e) => { if (e.key === 'Escape') done(null); if (e.key === 'Enter') ok(); };
+    const onKey = (e) => { if (e.key === 'Escape') done(null); if (e.key === 'Enter' && e.target.tagName !== 'BUTTON') ok(); }; // a button answers for itself
     document.addEventListener('keydown', onKey);
     root.querySelector('.modal-bg').addEventListener('click', (e) => {
       const a = e.target.closest('[data-a]')?.dataset.a;
@@ -839,7 +839,10 @@ function renderPresets() {
 
 // --------------------------------------------------------------- actions --
 async function refreshStatus() {
+  const { path } = state.status.game;
   [state.status, state.update] = await Promise.all([api.getStatus(), api.updateStatus()]);
+  // Pictures the last folder did not have may be in this one.
+  if (state.status.game.path !== path) for (const [id, url] of thumbs) if (!url) thumbs.delete(id);
   setSwapCount(state.status.swaps.length);
   renderGameCard();
   renderBanners();

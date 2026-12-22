@@ -384,8 +384,10 @@ fn gauge_logo_and_title_live_together() {
     assert_eq!((s.swaps.len(), s.changed_files.len()), (2, 0));
 
     // Change the title again, then undo the gauge first.
+    let size = fs::metadata(&hud).unwrap().len();
     m.apply_title("Rookie", "Le meilleur", [0, 255, 0], false).unwrap();
     assert!(parts().1 == gauge.1);
+    assert!(fs::metadata(&hud).unwrap().len().abs_diff(size) < 10_000, "the file does not grow with each title");
     let id = |m: &Manager, item: i64| m.status(false).swaps.iter().find(|s| s.owned.id == item).unwrap().id.clone();
     let gauge_id = id(&m, wrap_core::manager::GAUGE_ID);
     m.revert_swap(&gauge_id, false).unwrap();

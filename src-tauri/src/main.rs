@@ -368,6 +368,14 @@ fn revive_page(_: &tauri::App) {}
 
 fn main() {
     tauri::Builder::default()
+        // First of all: two Wraps would each keep their own list of swaps, and
+        // the second would back up files the first has changed.
+        .plugin(tauri_plugin_single_instance::init(|app, _, _| {
+            if let Some(window) = app.get_webview_window("main") {
+                let _ = window.unminimize();
+                let _ = window.set_focus();
+            }
+        }))
         .on_window_event(|window, event| {
             if let tauri::WindowEvent::Focused(used) = event {
                 spare_memory(window, !used);
@@ -422,6 +430,13 @@ fn main() {
             update::update_status,
             update::open_release_page,
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running Wrap");
+        .build(tauri::generate_context!())
+        .expect("error while running Wrap")
+        .run(|app, event| {
+            // Closing the window waits for the change being written, and lets
+            // no other one start.
+            if let (tauri::RunEvent::ExitRequested { .. }, Some(state)) = (event, app.try_state::<App>()) {
+                std::mem::forget(state.core());
+            }
+        });
 }

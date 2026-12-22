@@ -293,3 +293,93 @@ fn damaged_packages_are_refused() {
         let _ = EditPackage::open(&good[..at], &[KEY_OCTANE]);
     }
 }
+
+/// Makes every write to `name` fail, as when the game holds the file.
+fn lock(g: &FakeGame, name: &str) -> std::path::PathBuf {
+    let in_the_way = g.cooked.join(format!("{name}.wrap-tmp.upk"));
+    fs::create_dir(&in_the_way).unwrap();
+    in_the_way
+}
+
+#[test]
+fn a_refused_write_never_costs_the_original() {
+    for undo in ["forget", "redo", "revert"] {
+        let g = FakeGame::new();
+        let before = snapshot(&g.cooked);
+        let mut m = manager(&g);
+        let locked = lock(&g, "Body_Octane_SF.upk");
+        m.apply_swap(1, 2, false).unwrap_err();
+        assert!(m.status(false).swaps.is_empty(), "nothing done, nothing listed");
+        fs::remove_dir(&locked).unwrap();
+
+        m.apply_swap(1, 2, false).unwrap();
+        lock(&g, "Body_Octane_SF.upk");
+        m.apply_swap(1, 3, false).unwrap_err();
+        let s = m.status(false);
+        assert_eq!((s.swaps[0].target.id, s.swaps[0].state), (2, SwapState::Active), "still the first swap");
+        fs::remove_dir(&locked).unwrap();
+        match undo {
+            "forget" => assert_eq!(m.dismiss_changes().unwrap(), 0),
+            "redo" => assert_eq!(m.redo_swaps(false).unwrap(), (1, vec![])),
+            _ => m.revert_swap(&s.swaps[0].id, false).unwrap(),
+        }
+        m.restore_all(false).unwrap();
+        assert_eq!(snapshot(&g.cooked), before, "{undo}");
+    }
+}
+
+#[test]
+fn an_unplugged_drive_is_not_a_game_update() {
+    let g = FakeGame::new();
+    let before = snapshot(&g.cooked);
+    let mut m = manager(&g);
+    let id = m.apply_swap(1, 2, false).unwrap().id;
+    let (here, away) = (g.root().join("rocketleague"), g.root().join("away"));
+    fs::rename(&here, &away).unwrap();
+    // Unplugged while Wrap runs, then before it starts.
+    for mut m in [m, Manager::open(&g.data, items(), keyring()).unwrap()] {
+        assert!(m.status(false).changed_files.is_empty());
+        assert!(m.dismiss_changes().is_err() && m.redo_swaps(false).is_err() && m.revert_swap(&id, false).is_err());
+        assert_eq!(m.status(false).swaps.len(), 1);
+    }
+    fs::rename(&away, &here).unwrap();
+    let mut m = Manager::open(&g.data, items(), keyring()).unwrap();
+    m.restore_all(false).unwrap();
+    assert_eq!(snapshot(&g.cooked), before);
+}
+
+#[test]
+fn a_file_the_game_removed_can_be_forgotten() {
+    let g = FakeGame::new();
+    let mut m = manager(&g);
+    m.apply_swap(1, 2, false).unwrap();
+    fs::remove_file(g.cooked.join("Body_Octane_SF.upk")).unwrap();
+    assert_eq!(m.dismiss_changes().unwrap(), 1);
+}
+
+#[test]
+fn swaps_that_cannot_be_redone_stay_listed() {
+    let g = FakeGame::new();
+    let mut m = manager(&g);
+    m.apply_swap(1, 2, false).unwrap();
+    let updated = fake_package(&["None", "Body_Octane", "Body_Octane_SF", "Core"], &KEY_OCTANE, b"v2");
+    fs::write(g.cooked.join("Body_Octane_SF.upk"), &updated).unwrap();
+    let locked = lock(&g, "Body_Octane_SF.upk");
+    let (ok, errors) = m.redo_swaps(false).unwrap();
+    assert_eq!((ok, errors.len()), (0, 1));
+    assert_eq!(m.status(false).swaps[0].state, SwapState::Overwritten, "still offered");
+    fs::remove_dir(&locked).unwrap();
+    assert_eq!(m.redo_swaps(false).unwrap(), (1, vec![]));
+    m.restore_all(false).unwrap();
+    assert_eq!(g.read("Body_Octane_SF.upk"), updated, "the new original comes back");
+}
+
+#[test]
+fn half_written_files_are_removed_on_start() {
+    let g = FakeGame::new();
+    drop(manager(&g));
+    let before = snapshot(&g.cooked);
+    fs::write(g.cooked.join("Body_Octane_SF.upk.wrap-tmp.upk"), b"half").unwrap();
+    Manager::open(&g.data, items(), keyring()).unwrap();
+    assert_eq!(snapshot(&g.cooked), before);
+}

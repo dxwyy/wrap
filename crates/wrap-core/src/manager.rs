@@ -187,7 +187,10 @@ impl Manager {
             game,
             hashes: RefCell::default(),
         };
-        m.drop_orphan_backups()?;
+        if let Some(game) = &m.game {
+            game.remove_leftovers();
+        }
+        let _ = m.drop_orphan_backups(); // tidying up must not stop Wrap
         Ok(m)
     }
 
@@ -227,9 +230,10 @@ impl Manager {
 
     // ------------------------------------------------------------ game dir --
 
-    /// Uses the saved folder, or looks for Epic and Steam installs.
+    /// Uses the saved folder, or looks for Epic and Steam installs. With swaps
+    /// in a folder that is not there (unplugged drive), the user decides.
     pub fn ensure_game(&mut self) -> Result<()> {
-        if self.game.is_none() {
+        if self.game.is_none() && self.state.swaps.is_empty() {
             self.detect_game()?;
         }
         Ok(())
@@ -260,28 +264,33 @@ impl Manager {
 
     // -------------------------------------------------------------- status --
 
-    fn file_state(&self, rec: &SwapRecord) -> SwapState {
-        let Ok(game) = self.game() else { return SwapState::Overwritten };
-        let Ok(hash) = game.hash_file(&rec.file) else { return SwapState::Overwritten };
-        self.state_for(rec, &hash)
+    /// An error means "not known now" (unplugged drive, locked file). It must
+    /// never count as a game update: the backup would be thrown away.
+    fn file_state(&self, rec: &SwapRecord) -> Result<SwapState> {
+        let game = self.game()?;
+        match game.hash_file(&rec.file) {
+            Ok(hash) => Ok(self.state_for(rec, &hash)),
+            Err(Error::Io(e)) if e.kind() == std::io::ErrorKind::NotFound && game.present() => Ok(SwapState::Overwritten),
+            Err(e) => Err(e),
+        }
     }
 
     /// Same, but reads a file again only when its date or size changed:
     /// status is asked every few seconds, and some files weigh 50 MB.
-    fn file_state_seen(&self, rec: &SwapRecord) -> SwapState {
-        let Ok(game) = self.game() else { return SwapState::Overwritten };
+    fn file_state_seen(&self, rec: &SwapRecord) -> Result<SwapState> {
+        let game = self.game()?;
         let Some((date, size)) = std::fs::metadata(game.root().join(&rec.file)).ok().and_then(|m| Some((m.modified().ok()?, m.len()))) else {
             return self.file_state(rec);
         };
         if let Some((d, s, hash)) = self.hashes.borrow().get(&rec.file) {
             if (*d, *s) == (date, size) {
-                return self.state_for(rec, hash);
+                return Ok(self.state_for(rec, hash));
             }
         }
-        let Ok(hash) = game.hash_file(&rec.file) else { return SwapState::Overwritten };
+        let hash = game.hash_file(&rec.file)?;
         let state = self.state_for(rec, &hash);
         self.hashes.borrow_mut().insert(rec.file.clone(), (date, size, hash));
-        state
+        Ok(state)
     }
 
     fn state_for(&self, rec: &SwapRecord, hash: &str) -> SwapState {
@@ -309,7 +318,7 @@ impl Manager {
                     sha256: r.sha256_written.clone(),
                     paint: r.paint.clone(),
                     skin: r.skin.clone(),
-                    state: self.file_state_seen(r),
+                    state: self.file_state_seen(r).unwrap_or(SwapState::Active), // nothing says it changed
                     outdated: !r.sound && r.owned_id >= 0 && r.skin.is_none() && r.owned_id != r.target_id,
                 })
             })
@@ -426,9 +435,7 @@ impl Manager {
                 let name = self.item(other.owned_id).map(|i| i.product.clone()).unwrap_or_default();
                 return Err(Error::msg(format!("Le swap de « {name} » modifie déjà {owned_file}. Annule-le d'abord.")));
             }
-            if self.file_state(other) == SwapState::Overwritten {
-                return Err(Error::msg("Le jeu a remplacé ce fichier (mise à jour ?). Nettoie les swaps signalés avant de recommencer."));
-            }
+            self.refuse_replaced(|r| r.file == owned_file)?;
         }
 
         let fresh_backup = self.backups.entry(&owned_file).is_none();
@@ -484,18 +491,34 @@ impl Manager {
         official.or_else(|_| crate::paint::recolor_package(bytes, file, &self.keys, paint.rgb).map(|r| r.0))
     }
 
-    /// Writes a file whose records all describe `data`, once they say so.
-    fn write_recorded(&mut self, game: &GameDir, file: &str, data: &[u8]) -> Result<()> {
+    /// Nothing is built on a file the game replaced: its backup is outdated.
+    fn refuse_replaced(&self, concerned: impl Fn(&SwapRecord) -> bool) -> Result<()> {
+        for r in self.state.swaps.iter().filter(|r| concerned(r)) {
+            if self.file_state(r)? == SwapState::Overwritten {
+                return Err(Error::msg("Le jeu a remplacé ce fichier (mise à jour ?). Nettoie les swaps signalés avant de recommencer."));
+            }
+        }
+        Ok(())
+    }
+
+    /// Writes a file and makes `swaps` the list, whose records of that file
+    /// all describe `data`. The list is saved just before the file changes and
+    /// put back when it does not: a record that lies costs the backup.
+    fn write_recorded(&mut self, game: &GameDir, file: &str, data: &[u8], swaps: Vec<SwapRecord>) -> Result<()> {
+        let before = std::mem::replace(&mut self.state.swaps, swaps);
         let hash = sha256_hex(data);
         for r in self.state.swaps.iter_mut().filter(|r| r.file == file) {
             r.sha256_written = hash.clone();
         }
-        self.save()?;
-        game.write_file(file, data)
+        let done = game.write_file(file, data, || self.save());
+        if done.is_err() {
+            self.state.swaps = before;
+            let _ = self.save();
+            let _ = self.drop_orphan_backups();
+        }
+        done
     }
 
-    /// Records the change first, then writes. A crash in between leaves a
-    /// record whose file is still original, which status reports as reverted.
     fn write_swap(&mut self, game: &GameDir, owned_id: i64, target_id: i64, paint: Option<Paint>, skin: Option<String>, file: String, data: &[u8]) -> Result<SwapRecord> {
         let rec = SwapRecord {
             id: if owned_id == TITLE_ID { TITLE_SWAP.into() } else { format!("{owned_id}-{}", now_ms()) },
@@ -508,9 +531,10 @@ impl Manager {
             sha256_written: sha256_hex(data),
             sound: true,
         };
-        self.state.swaps.retain(|r| r.file != file || r.owned_id != owned_id);
-        self.state.swaps.insert(0, rec.clone());
-        self.write_recorded(game, &file, data)?;
+        let mut swaps = self.state.swaps.clone();
+        swaps.retain(|r| r.file != file || r.owned_id != owned_id);
+        swaps.insert(0, rec.clone());
+        self.write_recorded(game, &file, data, swaps)?;
         if sha256_hex(&game.read_file(&file)?) != rec.sha256_written {
             return Err(Error::msg(format!("{file}: le fichier écrit ne correspond pas à ce qui était prévu")));
         }
@@ -598,9 +622,7 @@ impl Manager {
         }
         let game = self.game()?.clone();
         let file = game.find_package(package).ok_or_else(|| Error::msg(format!("Fichier introuvable dans le jeu ({package}).")))?;
-        if self.state.swaps.iter().any(|r| r.file == file && self.file_state(r) == SwapState::Overwritten) {
-            return Err(Error::msg("Le jeu a remplacé ce fichier (mise à jour ?). Nettoie les swaps signalés avant de recommencer."));
-        }
+        self.refuse_replaced(|r| r.file == file)?;
         let fresh_backup = self.backups.entry(&file).is_none();
         self.backups.ensure(&game, &file)?;
         let built = self.backups.original(&file).and_then(|original| {
@@ -630,7 +652,7 @@ impl Manager {
         if !self.state.swaps.iter().any(|r| r.file == file && r.owned_id != TITLE_ID) {
             return Ok(out);
         }
-        Ok(copy_objects(&game.read_file(file)?, &out, changed_class(TITLE_ID), &self.keys.all)?)
+        Ok(copy_objects(&out, &game.read_file(file)?, changed_class(GAUGE_ID), &self.keys.all)?)
     }
 
     /// Shows `custom` in place of the player title `owned`, in every menu of
@@ -642,9 +664,7 @@ impl Manager {
         }
         let title = title::Title { owned: title::clean(owned)?, custom: title::clean(custom)?, color };
         let game = self.game()?.clone();
-        if self.state.swaps.iter().any(|r| [TITLE_ID, GAUGE_ID].contains(&r.owned_id) && self.file_state(r) == SwapState::Overwritten) {
-            return Err(Error::msg("Le jeu a remplacé ce fichier (mise à jour ?). Nettoie les swaps signalés avant de recommencer."));
-        }
+        self.refuse_replaced(|r| [TITLE_ID, GAUGE_ID].contains(&r.owned_id))?;
         // Build everything before the first write.
         let mut built = Vec::new();
         for package in title::PACKAGES {
@@ -689,14 +709,16 @@ impl Manager {
             return Err(Error::msg("swap introuvable"));
         }
         for rec in recs {
-            match self.file_state(&rec) {
+            match self.file_state(&rec)? {
                 SwapState::Active => {
                     let game = self.game()?.clone();
-                    if self.state.swaps.iter().any(|r| r.file == rec.file && r.owned_id != rec.owned_id) {
-                        // Put back this change's objects, keep the other's.
+                    if let Some(other) = self.state.swaps.iter().find(|r| r.file == rec.file && r.owned_id != rec.owned_id) {
+                        // The original again, with only the other change.
                         let original = self.backups.original(&rec.file)?;
-                        let out = copy_objects(&game.read_file(&rec.file)?, &original, changed_class(rec.owned_id), &self.keys.all)?;
-                        self.write_recorded(&game, &rec.file, &out)?;
+                        let out = copy_objects(&original, &game.read_file(&rec.file)?, changed_class(other.owned_id), &self.keys.all)?;
+                        let mut swaps = self.state.swaps.clone();
+                        swaps.retain(|r| r.file != rec.file || r.owned_id != rec.owned_id);
+                        self.write_recorded(&game, &rec.file, &out, swaps)?;
                     } else {
                         self.backups.restore(&game, &rec.file)?;
                     }
@@ -741,7 +763,13 @@ impl Manager {
             return Err(Error::GameRunning);
         }
         // The backup of a file the game replaced is from before the update.
-        let stale: HashSet<String> = self.state.swaps.iter().filter(|r| self.file_state(r) == SwapState::Overwritten).map(|r| r.file.clone()).collect();
+        let before = self.state.swaps.clone();
+        let mut stale = HashSet::new();
+        for r in &before {
+            if self.file_state(r)? == SwapState::Overwritten {
+                stale.insert(r.file.clone());
+            }
+        }
         for file in &stale {
             self.backups.forget(file)?;
         }
@@ -751,7 +779,16 @@ impl Manager {
         for r in todo {
             match self.redo(&r, stale.contains(&r.file)) {
                 Ok(()) => ok += 1,
-                Err(e) => errors.push(format!("{} : {e}", self.item(r.owned_id).map(|i| i.product.clone()).unwrap_or_default())),
+                Err(e) => {
+                    errors.push(format!("{} : {e}", self.item(r.owned_id).map(|i| i.product.clone()).unwrap_or_default()));
+                    // It stays in the list, to try again.
+                    for old in before.iter().filter(|b| b.id == r.id) {
+                        if !self.state.swaps.iter().any(|s| s.file == old.file && s.owned_id == old.owned_id) {
+                            self.state.swaps.insert(0, old.clone());
+                        }
+                    }
+                    self.save()?;
+                }
             }
         }
         Ok((ok, errors))
@@ -788,7 +825,12 @@ impl Manager {
     /// Forgets swaps whose file was replaced or reverted outside Wrap.
     /// Writes nothing to the game.
     pub fn dismiss_changes(&mut self) -> Result<usize> {
-        let stale: Vec<SwapRecord> = self.state.swaps.iter().filter(|r| self.file_state(r) != SwapState::Active).cloned().collect();
+        let mut stale = Vec::new();
+        for r in &self.state.swaps {
+            if self.file_state(r)? != SwapState::Active {
+                stale.push(r.clone());
+            }
+        }
         for r in &stale {
             self.backups.forget(&r.file)?;
         }

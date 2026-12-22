@@ -17,6 +17,9 @@ pub struct GameDir {
     root: PathBuf,
 }
 
+/// End of the name of a file being written.
+const TMP: &str = ".wrap-tmp.upk";
+
 /// Marker files that a real `CookedPCConsole` folder contains.
 pub const MARKERS: [&str; 2] = ["TAGame.upk", "Engine.upk"];
 
@@ -104,27 +107,43 @@ impl GameDir {
     }
 
     /// Replaces a package atomically: write a temp file next to it, flush,
-    /// then rename over the original. The temp name is also checked.
-    pub fn write_file(&self, name: &str, data: &[u8]) -> Result<()> {
+    /// then rename over the original. The temp name is also checked. `ready`
+    /// runs just before the rename; the game is left as it is when it fails.
+    pub fn write_file(&self, name: &str, data: &[u8], ready: impl FnOnce() -> Result<()>) -> Result<()> {
         let path = self.resolve(name)?;
-        let tmp_name = format!("{name}.wrap-tmp.upk");
+        let tmp_name = format!("{name}{TMP}");
         let tmp = self.resolve(&tmp_name)?;
-        let res = (|| -> std::io::Result<()> {
+        let res = (|| -> Result<()> {
             let mut f = fs::File::create(&tmp)?;
             f.write_all(data)?;
             f.sync_all()?;
             drop(f);
-            fs::rename(&tmp, &path)
+            ready()?;
+            Ok(fs::rename(&tmp, &path)?)
         })();
         if let Err(e) = res {
             let _ = fs::remove_file(&tmp);
             // 32 = sharing violation, 5 = access denied: the game holds the file.
-            if matches!(e.raw_os_error(), Some(32) | Some(5)) {
+            if matches!(&e, Error::Io(e) if matches!(e.raw_os_error(), Some(32) | Some(5))) {
                 return Err(Error::msg(format!("{name} est utilisé par le jeu en ce moment. Retourne au menu principal ou ferme le jeu, puis réessaie.")));
             }
-            return Err(e.into());
+            return Err(e);
         }
         Ok(())
+    }
+
+    /// Whether the folder still answers: its drive may have been unplugged.
+    pub fn present(&self) -> bool {
+        MARKERS.iter().all(|m| self.root.join(m).is_file())
+    }
+
+    /// Removes what a write cut short (power cut, Wrap killed) left behind.
+    pub fn remove_leftovers(&self) {
+        for e in fs::read_dir(&self.root).into_iter().flatten().flatten() {
+            if e.file_name().to_string_lossy().ends_with(TMP) {
+                let _ = fs::remove_file(e.path());
+            }
+        }
     }
 }
 

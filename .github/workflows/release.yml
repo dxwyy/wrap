@@ -64,7 +64,7 @@ jobs:
         run: npx tauri build --bundles nsis --config src-tauri/tauri.release.conf.json -- --locked
 
       # Every copy updates itself: never publish one that does not start.
-      - name: Start Wrap, kill its page, check that both are there
+      - name: Start Wrap, kill its page, start it twice, close it
         shell: pwsh
         run: |
           $wrap = Start-Process target\release\wrap.exe -PassThru
@@ -78,7 +78,14 @@ jobs:
           if ($wrap.HasExited) { throw 'Wrap closed with its page' }
           if (!@(& $page)) { throw 'the page did not come back' }
           'Wrap runs, and its page came back'
-          Stop-Process -Id $wrap.Id -Force
+          # Two at once would each keep their own list of swaps.
+          $second = Start-Process target\release\wrap.exe -PassThru
+          if (!$second.WaitForExit(15000)) { throw 'a second Wrap opened' }
+          $wrap.Refresh()
+          if ($wrap.HasExited) { throw 'the first Wrap closed' }
+          $null = $wrap.CloseMainWindow()
+          if (!$wrap.WaitForExit(15000)) { throw 'Wrap does not close' }
+          'One Wrap at a time, and it closes'
 
       - name: Collect files and SHA-256
         shell: bash

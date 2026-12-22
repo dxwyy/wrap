@@ -124,7 +124,7 @@ impl BackupStore {
     /// Puts the original back into the game, verifies it, then drops the backup.
     pub fn restore(&mut self, game: &GameDir, name: &str) -> Result<()> {
         let data = self.original(name)?;
-        game.write_file(name, &data)?;
+        game.write_file(name, &data, || Ok(()))?;
         drop(data);
         if game.hash_file(name)? != self.entries[name].sha256 {
             return Err(Error::msg(format!("{name}: restored file does not match its backup")));

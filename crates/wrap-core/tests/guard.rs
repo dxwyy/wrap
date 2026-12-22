@@ -33,7 +33,7 @@ fn refuses_every_way_out_of_the_folder() {
         "TAGame.exe",
         &"a".repeat(300),
     ] {
-        assert!(outside(gd.write_file(bad, b"x")), "write accepted: {bad:?}");
+        assert!(outside(gd.write_file(bad, b"x", || Ok(()))), "write accepted: {bad:?}");
         assert!(outside(gd.resolve(bad)), "resolve accepted: {bad:?}");
     }
     assert_eq!(snapshot(g.root()), before, "nothing may have been written anywhere");
@@ -43,7 +43,7 @@ fn refuses_every_way_out_of_the_folder() {
 fn accepts_a_plain_package_name() {
     let g = FakeGame::new();
     let gd = GameDir::open(&g.cooked).unwrap();
-    gd.write_file("Body_Octane_SF.upk", b"new").unwrap();
+    gd.write_file("Body_Octane_SF.upk", b"new", || Ok(())).unwrap();
     assert_eq!(g.read("Body_Octane_SF.upk"), b"new");
     // No temp file left behind.
     assert!(fs::read_dir(&g.cooked).unwrap().flatten().all(|e| !e.file_name().to_string_lossy().contains("wrap-tmp")));
@@ -57,7 +57,7 @@ fn refuses_symlinks_pointing_outside() {
     fs::write(&target, b"secret").unwrap();
     std::os::unix::fs::symlink(&target, g.cooked.join("Link.upk")).unwrap();
     let gd = GameDir::open(&g.cooked).unwrap();
-    assert!(outside(gd.write_file("Link.upk", b"pwned")));
+    assert!(outside(gd.write_file("Link.upk", b"pwned", || Ok(()))));
     assert_eq!(fs::read(&target).unwrap(), b"secret");
 }
 
@@ -73,7 +73,7 @@ fn linked_game_folder_is_resolved_once() {
     let gd = GameDir::open(&link).unwrap();
     assert_eq!(gd.root(), fs::canonicalize(&real).unwrap());
     // Writing through the resolved folder still refuses any way out.
-    assert!(outside(gd.write_file("../Link.upk", b"x")));
+    assert!(outside(gd.write_file("../Link.upk", b"x", || Ok(()))));
 }
 
 #[test]

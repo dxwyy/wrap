@@ -396,8 +396,8 @@ impl Thumbs {
 
     /// Path of the cached PNG of the item's picture, made on first use.
     pub fn file(&self, item: &Item) -> Option<PathBuf> {
-        self.png(item)?;
-        candidates(item).into_iter().map(|(p, _)| self.cache_path(&p)).find(|c| c.is_file())
+        let cached = || candidates(item).into_iter().map(|(p, _)| self.cache_path(&p)).find(|c| c.is_file());
+        cached().or_else(|| self.png(item).and_then(|_| cached()))
     }
 
     /// PNG bytes of the item's picture, or None if the game has none that
@@ -408,7 +408,9 @@ impl Thumbs {
             if let Ok(b) = std::fs::read(&cache) {
                 return Some(b);
             }
-            let Some(file) = self.game.find_package(&package) else { continue };
+            // Asked for by name: listing the game's 21,000 files for each
+            // picture takes longer than reading it.
+            let file = format!("{package}_SF.upk");
             let Ok(bytes) = self.game.read_file(&file) else { continue };
             let Ok(pkg) = Package::open(&bytes, &file, &self.keys) else { continue };
             let mut textures: Vec<&Export> = pkg.exports.iter().filter(|e| pkg.class_of(e) == "Texture2D").collect();

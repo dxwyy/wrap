@@ -1,0 +1,6 @@
+[
+  { "name": "download", "name_localizations": { "fr": "telecharger" }, "description": "Get the latest version of Wrap", "description_localizations": { "fr": "La dernière version de Wrap" } },
+  { "name": "item", "description": "Search an item", "description_localizations": { "fr": "Chercher un item" }, "options": [{ "type": 3, "name": "name", "name_localizations": { "fr": "nom" }, "description": "Name of the item", "description_localizations": { "fr": "Nom de l'item" }, "required": true, "autocomplete": true, "max_length": 100 }] },
+  { "name": "bug", "description": "How to report a bug", "description_localizations": { "fr": "Comment signaler un bug" } },
+  { "name": "help", "name_localizations": { "fr": "aide" }, "description": "What this bot can do", "description_localizations": { "fr": "Ce que sait faire ce bot" } }
+]

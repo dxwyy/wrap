@@ -1,0 +1,7 @@
+test.mjs
+items.mjs
+commands.json
+.vercel
+.env*
+register.mjs
+logo.svg

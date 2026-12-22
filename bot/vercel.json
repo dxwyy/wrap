@@ -1,0 +1,1 @@
+{ "functions": { "api/interactions.js": { "includeFiles": "items.json" } } }

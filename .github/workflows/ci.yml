@@ -20,6 +20,8 @@ jobs:
         run: ./tools/check-network.sh
       - name: Every text in every language
         run: node tools/check-lang.mjs
+      - name: Discord bot
+        run: node bot/items.mjs && node bot/test.mjs
 
   tests:
     name: Tests (${{ matrix.os }})

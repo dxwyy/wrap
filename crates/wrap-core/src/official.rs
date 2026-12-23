@@ -12,6 +12,7 @@
 use crate::official_table::{OfficialPaint, OFFICIAL_PAINTS};
 use crate::upk::crypto::KeyRing;
 use crate::upk::edit::EditPackage;
+use crate::upk::swap::AssetRef;
 use crate::upk::file_stem;
 use crate::upk::package::Package;
 use crate::upk::props::{self, Prop};
@@ -588,6 +589,56 @@ fn use_painted_attachments(doc: &mut Doc) -> usize {
     n
 }
 
+/// The item itself in its package. `None` in a file not made like the others.
+pub fn find_asset(file: &[u8], package: &str, asset: &AssetRef, keys: &KeyRing) -> Option<usize> {
+    let doc = Doc::open(file, package, keys).ok()?;
+    let found: Vec<usize> = (0..doc.pkg.exports.len()).filter(|&i| doc.class(i).starts_with("ProductAsset_")).collect();
+    let at = |i: &&usize| doc.pkg.path(**i as i32 + 1).eq_ignore_ascii_case(&asset.asset_path);
+    let named = |i: &&usize| asset.object_name.as_deref().is_some_and(|n| doc.pkg.name(doc.pkg.exports[**i].name).eq_ignore_ascii_case(n));
+    found.iter().find(at).or_else(|| found.iter().find(named)).copied()
+}
+
+/// Moves the item `asset` of a package to `path`, where the game looks for the
+/// owned one. Items are not all kept at the same depth: some are in a folder
+/// of their package ("explosion_b89.FX.explosion_b89").
+pub fn put_in_place(file: Vec<u8>, package: &str, asset: usize, path: &str, keys: &KeyRing) -> Result<Vec<u8>> {
+    let mut doc = Doc::open(&file, package, keys)?;
+    let pkg = &mut doc.pkg;
+    if asset >= pkg.exports.len() || path.is_empty() || pkg.path(asset as i32 + 1).eq_ignore_ascii_case(path) {
+        return Ok(file);
+    }
+    let folder = |pkg: &EditPackage, i: usize| pkg.object_name(pkg.exports[i].class) == "Package";
+    let (folders, name) = path.rsplit_once('.').unwrap_or(("", path));
+    let mut outer = 0;
+    for part in folders.split('.').filter(|p| !p.is_empty()) {
+        let there = (0..pkg.exports.len()).find(|&i| folder(pkg, i) && pkg.exports[i].outer == outer && pkg.name(pkg.exports[i].name).eq_ignore_ascii_case(part));
+        outer = 1 + match there {
+            Some(i) => i as i32,
+            None => {
+                let all: Vec<usize> = (0..pkg.exports.len()).filter(|&i| folder(pkg, i)).collect();
+                let like = all.iter().find(|&&i| (pkg.exports[i].outer == 0) == (outer == 0)).or(all.first());
+                let mut new = pkg.exports[*like.ok_or_else(|| Error::msg(format!("{package}: no folder to copy")))?].clone();
+                new.outer = outer;
+                new.name = pkg.split_name(part);
+                pkg.add_export(new);
+                pkg.exports.len() as i32 - 1
+            }
+        };
+    }
+    // What already has this place and name steps aside.
+    let class = pkg.exports[asset].class;
+    let twin = (0..pkg.exports.len()).find(|&i| i != asset && pkg.exports[i].class == class && pkg.exports[i].outer == outer && pkg.name(pkg.exports[i].name).eq_ignore_ascii_case(name));
+    if let Some(i) = twin {
+        pkg.exports[i].name = [pkg.name_index(&format!("{name}_Orig")), 0];
+    }
+    pkg.exports[asset].outer = outer;
+    pkg.exports[asset].name = pkg.split_name(name);
+    let out = pkg.write().map_err(|e| Error::msg(e.to_string()))?;
+    drop(doc);
+    Package::open(&out, package, keys)?;
+    Ok(out)
+}
+
 /// Stops the game from painting the item with the owned item's inventory
 /// paint: removes the paint settings from every product asset of the package.
 /// Without them the game shows the package as it is, painted by Wrap or not.
@@ -739,4 +790,45 @@ pub fn paint_package(file: &[u8], package: &str, object: &str, keys: &KeyRing, s
     // Never hand back a package that does not read back.
     Package::open(&out, package, keys)?;
     Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::upk::edit::Import;
+
+    /// A package holding `Pack.Item`, an item, next to the picture it needs.
+    fn pack(key: &[u8; 32]) -> Vec<u8> {
+        let file = crate::testkit::fake_texture_package("Picture", key, 64, 64, 0xF800);
+        let mut pkg = EditPackage::open(&file, &[*key]).unwrap();
+        for (class, name, outer) in [("Package", "Pack", 0), ("ProductAsset_Wheel_TA", "Item", 2)] {
+            let class = [pkg.name_index(class), 0];
+            pkg.imports.push(Import { class_package: [0, 0], class_name: [0, 0], outer: 0, name: class });
+            let mut e = pkg.exports[0].clone();
+            (e.class, e.outer, e.name) = (-(pkg.imports.len() as i32), outer, pkg.split_name(name));
+            e.data = vec![0; 12].into();
+            pkg.add_export(e);
+        }
+        pkg.write().unwrap()
+    }
+
+    #[test]
+    fn an_item_goes_where_the_game_looks_for_it() {
+        let key = [9u8; 32];
+        let keys = KeyRing { all: vec![key], ..Default::default() };
+        let file = pack(&key);
+        let item = AssetRef { asset_package: "Pack".into(), asset_path: "Pack.Item".into(), object_name: Some("Item".into()), is_multi_asset_package: false };
+        let at = find_asset(&file, "Pack_SF.upk", &item, &keys).unwrap();
+        let before = EditPackage::open(&file, &[key]).unwrap();
+        for path in ["Pack.Item", "Pack.FX.Item", "Other.Item", "Other.FX.Item_2", "Item"] {
+            let out = put_in_place(file.clone(), "Pack_SF.upk", at, path, &keys).unwrap();
+            let after = EditPackage::open(&out, &[key]).unwrap();
+            assert_eq!(after.path(at as i32 + 1), path);
+            assert!(before.exports.iter().zip(&after.exports).all(|(a, b)| a.data == b.data), "{path}: nothing else changes");
+            assert_eq!(after.path(1), "Picture");
+        }
+        let two = put_in_place(file, "Pack_SF.upk", at, "Other.FX.Item_2", &keys).unwrap();
+        let name = EditPackage::open(&two, &[key]).unwrap().exports[at].name;
+        assert_eq!(name[1], 3, "the game keeps the number apart");
+    }
 }

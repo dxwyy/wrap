@@ -8,6 +8,7 @@ use std::fs;
 use wrap_core::manager::{Manager, SwapState};
 use wrap_core::paint::Paint;
 use wrap_core::upk::crypto::KeyRing;
+use wrap_core::upk::edit::EditPackage;
 use wrap_core::upk::package::Package;
 use wrap_core::upk::props;
 
@@ -134,8 +135,20 @@ fn on_real_files(files: &[&str], owned: &str, target: Option<&str>, paint: Optio
     let rec = m.apply(o, t, paint.map(|(n, rgb)| Paint { name: n.into(), rgb }), false).unwrap();
     let out = fs::read(cooked.join(&rec.file)).unwrap();
     check(&Package::open(&out, &rec.file, &keys).unwrap(), &keys);
+    // The game accepts the file, and finds the item where it looks for it.
+    assert!(m.status(false).swaps.iter().all(|s| !s.outdated));
+    let (pkg, path) = (EditPackage::open(&out, &keys.all).unwrap(), &m.item(o).unwrap().asset_path);
+    assert!((1..=pkg.exports.len() as i32).any(|r| pkg.path(r).eq_ignore_ascii_case(path)), "{path}");
     m.restore_all(false).unwrap();
     assert_eq!(snapshot(&cooked), before);
+}
+
+/// Splash is right in its package, Wing Wraith in a folder of its own.
+#[test]
+fn explosions_kept_at_another_depth_are_found() {
+    let files = ["explosion_splash_SF.upk", "Explosion_SplitEnergy_SF.upk"];
+    on_real_files(&files, "explosion_splash", Some("Explosion_SplitEnergy"), None, |_, _| {});
+    on_real_files(&files, "Explosion_SplitEnergy", Some("explosion_splash"), None, |_, _| {});
 }
 
 #[test]
@@ -451,10 +464,10 @@ fn swaps_are_made_again_after_a_game_update() {
     assert_eq!((gauge.skin.as_deref(), gauge.paint.unwrap().rgb), (Some("vert"), [255, 0, 200]));
     let applied = snapshot(&cooked);
 
-    // An older record: same file, no mark that it is sound.
+    // An older record: same file, no mark that the item is in place.
     drop(m);
     let state = fs::read_to_string(data.join("state.json")).unwrap();
-    fs::write(data.join("state.json"), state.replace("\"sound\": true", "\"sound\": false")).unwrap();
+    fs::write(data.join("state.json"), state.replace("\"placed\": true", "\"placed\": false")).unwrap();
     let mut m = open();
     assert_eq!(m.status(false).swaps.iter().filter(|s| s.outdated).count(), 1, "only the item swap");
 

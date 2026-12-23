@@ -243,6 +243,12 @@ pub fn parse_prefix(data: &[u8]) -> io::Result<(FileSummary, CompressionMeta)> {
     Ok((summary, meta))
 }
 
+/// What `last_block_size` holds in every package of the game. With another
+/// value the game reports a damaged file and shows the default item.
+pub fn last_block(total_header_size: i32, name_offset: i32) -> i32 {
+    (total_header_size - name_offset) % 16
+}
+
 pub fn parse_chunks(decrypted_block: &[u8], chunks_offset: i32) -> io::Result<Vec<CompressedChunk>> {
     parse_chunks_with_stride(decrypted_block, chunks_offset).map(|(_, chunks)| chunks)
 }

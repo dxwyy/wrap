@@ -300,6 +300,29 @@ impl EditPackage {
         (self.names.len() - 1) as i32
     }
 
+    /// How the game stores a name: "Wheel_2" is "Wheel" and the number 2.
+    pub fn split_name(&mut self, text: &str) -> [i32; 2] {
+        let number = text.rsplit_once('_').filter(|(base, n)| !base.is_empty() && n.bytes().all(|b| b.is_ascii_digit()) && (*n == "0" || !n.starts_with('0')));
+        match number.and_then(|(base, n)| Some((base, n.parse::<i32>().ok()?.checked_add(1)?))) {
+            Some((base, n)) => [self.name_index(base), n],
+            None => [self.name_index(text), 0],
+        }
+    }
+
+    /// Where an object is: the names of what holds it, then its own.
+    pub fn path(&self, mut r: i32) -> String {
+        let mut parts = Vec::new();
+        while let Some(e) = usize::try_from(r).ok().and_then(|i| self.exports.get(i.checked_sub(1)?)) {
+            if parts.len() > 32 {
+                break; // a damaged file can loop
+            }
+            parts.push(self.name(e.name));
+            r = e.outer;
+        }
+        parts.reverse();
+        parts.join(".")
+    }
+
     /// Object name for a package reference (>0 export, <0 import, 0 none).
     pub fn object_name(&self, r: i32) -> String {
         if r > 0 {
@@ -451,6 +474,7 @@ impl EditPackage {
         }
         put_i32(&mut head, self.meta_pos, garbage.len() as i32);
         put_i32(&mut head, self.meta_pos + 4, ccinfo as i32);
+        put_i32(&mut head, self.meta_pos + 8, parser::last_block(hsize as i32, no as i32));
 
         let enc = crypto::encrypt_ecb(&self.key, &plain);
         let header = [&head, &enc, &garbage[enc_len - plain_len..]].concat();
@@ -478,4 +502,22 @@ pub fn copy_objects(into: &[u8], from: &[u8], class: &str, keys: &[[u8; 32]]) ->
         }
     }
     pkg.write()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The header grows with a name: the game still has to accept the file.
+    #[test]
+    fn a_rebuilt_header_keeps_its_last_block_size_right() {
+        let key = [9u8; 32];
+        let file = crate::testkit::fake_texture_package("Tex", &key, 64, 64, 0xF800);
+        for name in ["A", "Name_01", "A_much_longer_name"] {
+            let mut pkg = EditPackage::open(&file, &[key]).unwrap();
+            pkg.name_index(name);
+            let (s, m) = parser::parse_prefix(&pkg.write().unwrap()).unwrap();
+            assert_eq!(m.last_block_size, (s.total_header_size - s.name_offset) % 16, "{name}");
+        }
+    }
 }

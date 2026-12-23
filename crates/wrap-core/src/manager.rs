@@ -12,6 +12,7 @@ use crate::official;
 use crate::thumbs::Image;
 use crate::upk::edit::copy_objects;
 use crate::upk::package::Package;
+use crate::upk::parser;
 use crate::upk::swap;
 use crate::paint::Paint;
 use crate::{load_saved, now_ms, save_json, sha256_hex, title, write_atomic, Error, Item, Result};
@@ -98,9 +99,10 @@ pub struct SwapRecord {
     /// SHA-256 of what Wrap wrote. If the file no longer has it, something
     /// else (usually a game update) replaced it.
     pub sha256_written: String,
-    /// Made since swaps stopped damaging names (missing in older records).
+    /// Made since 0.6.2, which puts the item where the game looks for it
+    /// (missing in older records).
     #[serde(default)]
-    pub sound: bool,
+    pub placed: bool,
 }
 
 #[derive(Debug, Default, Serialize, Deserialize)]
@@ -293,6 +295,14 @@ impl Manager {
         Ok(state)
     }
 
+    /// Files Wrap 0.2 to 0.6.1 rebuilt with a header the game refuses.
+    fn refused_by_game(&self, file: &str) -> bool {
+        use std::io::Read;
+        let mut head = Vec::new();
+        let read = self.game().ok().and_then(|g| std::fs::File::open(g.root().join(file)).ok()).and_then(|f| f.take(1 << 16).read_to_end(&mut head).ok());
+        read.is_some() && parser::parse_prefix(&head).is_ok_and(|(s, m)| m.last_block_size != parser::last_block(s.total_header_size, s.name_offset))
+    }
+
     fn state_for(&self, rec: &SwapRecord, hash: &str) -> SwapState {
         if hash == rec.sha256_written {
             SwapState::Active
@@ -319,7 +329,7 @@ impl Manager {
                     paint: r.paint.clone(),
                     skin: r.skin.clone(),
                     state: self.file_state_seen(r).unwrap_or(SwapState::Active), // nothing says it changed
-                    outdated: !r.sound && r.owned_id >= 0 && r.skin.is_none() && r.owned_id != r.target_id,
+                    outdated: (!r.placed && r.owned_id >= 0 && r.skin.is_none() && r.owned_id != r.target_id) || self.refused_by_game(&r.file),
                 })
             })
             .collect();
@@ -476,7 +486,12 @@ impl Manager {
         let donor_bytes = painted(donor_bytes, df, t)?;
         let engine_guid = game.read_file("Engine.upk").ok().and_then(|b| swap::package_guid(&b));
         let pairs = swap::infer_name_pairs(&owned.asset_ref(), &t.asset_ref());
-        detach(swap::build_swapped_package(&donor_bytes, df, &owned_bytes, owned_file, &pairs, &self.keys, engine_guid)?)
+        let asset = official::find_asset(&donor_bytes, df, &t.asset_ref(), &self.keys);
+        let mut out = swap::build_swapped_package(&donor_bytes, df, &owned_bytes, owned_file, &pairs, &self.keys, engine_guid)?;
+        if let Some(asset) = asset {
+            out = official::put_in_place(out, owned_file, asset, &owned.asset_path, &self.keys)?;
+        }
+        detach(out)
     }
 
     /// The game's own painted look when the item has one, otherwise a plain
@@ -529,7 +544,7 @@ impl Manager {
             file: file.clone(),
             applied_at: now_ms(),
             sha256_written: sha256_hex(data),
-            sound: true,
+            placed: true,
         };
         let mut swaps = self.state.swaps.clone();
         swaps.retain(|r| r.file != file || r.owned_id != owned_id);

@@ -1,0 +1,25 @@
+name: Discord announcement
+
+# After each release, or by hand to announce the latest one.
+on:
+  workflow_run:
+    workflows: [Release]
+    types: [completed]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  announce:
+    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Post in the announcements channel
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DISCORD_WEBHOOK: ${{ secrets.DISCORD_WEBHOOK }}
+        run: |
+          if [ -z "$DISCORD_WEBHOOK" ]; then echo "::error::The DISCORD_WEBHOOK secret is missing"; exit 1; fi
+          node bot/annonce.mjs "$(gh release view --json tagName --jq .tagName)"

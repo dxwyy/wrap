@@ -1,6 +1,8 @@
 // node bot/items.mjs && node bot/test.mjs
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { generateKeyPairSync, sign } from 'node:crypto';
+import { announcement } from './annonce.mjs';
 import { answer, POST, search } from './api/interactions.js';
 
 const { publicKey, privateKey } = generateKeyPairSync('ed25519');
@@ -24,4 +26,11 @@ const { choices } = (await answer({ type: 4, locale: 'fr', data: { name: 'item',
 assert.ok(choices.length === 25 && choices.every((c) => c.name.length <= 100));
 assert.match((await command('item', choices[3].value)).data.content, /^\*\*/);
 for (const name of ['bug', 'help', 'download']) assert.ok((await command(name)).data.content.length > 20);
+
+const news = '## 1.2.0\n- du neuf à 5 $&\n\n## 1.1.0\n- du vieux\n';
+assert.match(announcement('1.2.0', news).content, /^# Wrap 1\.2\.0 [^]*\n- du neuf à 5 \$&\n/);
+assert.ok(!announcement('1.2.0', news).content.includes('du vieux'));
+assert.match(announcement('1.3.0', news).content, /corrections/); // no text written for it
+const latest = announcement(readFileSync(new URL('nouveautes.md', import.meta.url), 'utf8').match(/^## (\S+)/m)[1]);
+assert.ok(!/\{\w+\}/.test(latest.content) && latest.content.length <= 2000, 'Discord refuses more than 2000 characters');
 console.log('OK: the bot answers, and only to Discord.');

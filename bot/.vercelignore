@@ -5,3 +5,6 @@ commands.json
 .env*
 register.mjs
 logo.svg
+annonce.mjs
+annonce.md
+nouveautes.md
